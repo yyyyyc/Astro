@@ -5,3 +5,7 @@ __pycache__/
 .claude/settings.local.json
 flask_err.txt
 flask_out.txt
+
+# Moon of Transit forecast videos: raw exports and compressed output live in storage, not git
+media/videos/moon_of_transit/
+media/videos/moon/

@@ -9,14 +9,15 @@ Each run does two independent jobs:
    forecast to every recipient whose scheduled time has arrived, sets last_run and writes one row per
    attempt to tbl_test_email_log. forecast_type is ignored for now: every recipient gets Moon of Transit.
 
-2. Landing page updates: once per Moon sign, between 08:00 and 21:00 Israel time, sends each active
-   subscriber in tbl_landing_emails (with a known sun_sign) their own forecast for the new Moon sign,
+2. Landing page updates: once per Moon sign, between 08:00 and 21:00 Israel time, sends each active,
+   confirmed subscriber in tbl_landing_emails (with a known sun_sign) their own forecast for the new Moon sign,
    with an unsubscribe link. last_update_key is claimed before sending; one row per attempt goes to
    tbl_landing_email_log. A subscriber seen for the first time is only marked (no e-mail), so the first
    update comes with the next Moon sign. Controlled by LANDING_UPDATES (default off).
 
-The welcome e-mail sent right after sign-up (send_welcome) is also defined here, but the web service
-sends it, in a background thread, when LANDING_WELCOME (on the web service) is dry_run or on.
+The confirmation e-mail sent right after sign-up (send_confirmation, double opt-in: updates start only
+after its link is used) is also defined here, but the web service sends it, in a background thread, when
+LANDING_WELCOME (on the web service) is dry_run or on.
 
 Environment:
     ASTRO_DB_URL        database connection (same as the web service)
@@ -291,37 +292,54 @@ def in_send_window(now_utc):
     return UPDATES_WINDOW[0] <= local.hour < UPDATES_WINDOW[1]
 
 
-WELCOME_TEXTS = {
-    "subject": "נרשמתם לעדכוני תחזית הירח – התחזית שלכם עכשיו, בני מזל {sun}",
-    "intro": "תודה שנרשמתם! מעכשיו נשלח לכם את התחזית בכל פעם שהירח עובר למזל חדש (בערך כל יומיים וחצי). "
-             "כרגע הירח במזל <b>{moon}</b>, בבית ה-{house} ממזל השמש שלכם ({sun}), עד {end}. זו התחזית שלכם:",
-    "cta": "לתחזית באתר",
-    "footer": "קיבלתם מייל זה כי נרשמתם באתר לעדכון כשתחזית הירח משתנה.",
-    "unsubscribe": "להפסקת העדכונים",
+CONFIRM_TEXTS = {
+    "subject": "אשרו את ההרשמה לעדכוני תחזית הירח",
+    "intro": "ביקשתם לקבל במייל את תחזית הירח שלכם, בני מזל {sun}, בכל פעם שהירח עובר למזל חדש "
+             "(בערך כל יומיים וחצי).",
+    "ask": "כדי להתחיל לקבל את העדכונים, אשרו את כתובת המייל:",
+    "button": "אישור ההרשמה",
+    "ignore": "לא אתם ביקשתם? אפשר פשוט להתעלם מהמייל הזה – לא נשלח אליכם עדכונים.",
 }
 
 Subscriber = namedtuple("Subscriber", "id email sun_sign")
 
 
-def build_welcome_email(subscriber, now_utc):
-    return build_update_email(subscriber, now_utc, WELCOME_TEXTS)
+def build_confirmation_email(subscriber, now_utc):
+    """Subject, HTML and plain text of the confirmation e-mail: a short message and the confirm link,
+    no forecast (the address is not confirmed yet). No List-Unsubscribe: it is a one-off, not a list."""
+    t = CONFIRM_TEXTS
+    link = astro.confirm_url(subscriber.id)
+    if link is None:
+        raise RuntimeError("UNSUBSCRIBE_SECRET is not set")
+    sun = astro.ZODIAC_SIGNS_HE[subscriber.sun_sign]
+    intro = t["intro"].format(sun=sun)
+    html_doc = f"""<!doctype html>
+<html dir="rtl"><body style="font-family:Arial,sans-serif;line-height:1.6;color:#222;max-width:600px;margin:auto">
+  <p>{html.escape(intro)}</p>
+  <p>{html.escape(t['ask'])}</p>
+  <p><a href="{html.escape(link)}" style="display:inline-block;padding:10px 22px;background:#5b3fd0;color:#fff;
+     text-decoration:none;border-radius:6px;font-weight:bold">{html.escape(t['button'])}</a></p>
+  <p style="color:#888;font-size:12px">{html.escape(t['ignore'])}</p>
+</body></html>"""
+    plain = "\n\n".join([intro, t["ask"], f"{t['button']}: {link}", t["ignore"]])
+    log = {"moon_sign": None, "house": None, "forecast_group": None}
+    return t["subject"], html_doc, plain, None, log
 
 
-def send_welcome(landing_email_id, email, sun_sign, dry_run=False, now_utc=None):
-    """Welcome e-mail right after sign-up (called by the web service in a background thread):
-    the current forecast and an unsubscribe link. Logged to tbl_landing_email_log. Returns the status."""
+def send_confirmation(landing_email_id, email, sun_sign, dry_run=False, now_utc=None):
+    """Confirmation e-mail after sign-up (called by the web service, in a background thread, and by the
+    admin page). Logged to tbl_landing_email_log with the current period as update_key. Returns the status."""
     engine = astro.get_engine()
     if engine is None:
         raise RuntimeError("ASTRO_DB_URL is not set")
     now_utc = now_utc or datetime.now(pytz.utc)
     key = update_key(astro.moon_period_at(now_utc))
     return deliver_update(engine, Subscriber(landing_email_id, email, sun_sign), key,
-                          dry_run or env_dry_run(), now_utc, build=build_welcome_email)
+                          dry_run or env_dry_run(), now_utc, build=build_confirmation_email)
 
 
 def build_update_email(subscriber, now_utc, texts=None):
-    """Subject, HTML, plain text and List-Unsubscribe headers of one subscriber's update (or, with
-    WELCOME_TEXTS, the welcome e-mail), plus log values."""
+    """Subject, HTML, plain text and List-Unsubscribe headers of one subscriber's update, plus log values."""
     t = texts or UPDATE_TEXTS
     signs = astro.ZODIAC_SIGNS_HE
     moon = astro.moon_transit_for_sun_sign(subscriber.sun_sign, now_utc)
@@ -361,7 +379,7 @@ def build_update_email(subscriber, now_utc, texts=None):
 
 
 def deliver_update(engine, subscriber, key, dry_run, now_utc, build=build_update_email):
-    """Build and send one update (or welcome) and log the attempt. Returns the logged status."""
+    """Build and send one update (or confirmation) e-mail and log the attempt. Returns the logged status."""
     log = {"moon_sign": None, "house": None, "forecast_group": None}
     subject = message_id = error = None
     try:
@@ -402,7 +420,8 @@ def claim_update(engine, subscriber_id, old_key, new_key):
             text(
                 """
                 UPDATE tbl_landing_emails SET last_update_key = :new
-                WHERE id = :id AND updates_active AND last_update_key IS NOT DISTINCT FROM :old
+                WHERE id = :id AND updates_active AND confirmed_at IS NOT NULL
+                  AND last_update_key IS NOT DISTINCT FROM :old
                 RETURNING id
                 """
             ),
@@ -436,7 +455,7 @@ def run_updates(dry_run=False, check_only=False, now_utc=None):
             text(
                 """
                 SELECT id, email, sun_sign, last_update_key FROM tbl_landing_emails
-                WHERE updates_active AND sun_sign IS NOT NULL ORDER BY id
+                WHERE updates_active AND confirmed_at IS NOT NULL AND sun_sign IS NOT NULL ORDER BY id
                 """
             )
         ).fetchall()

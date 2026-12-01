@@ -44,7 +44,7 @@
     .actions form { margin: 0; }
     .actions button { padding: 0.35rem 0.55rem; font-size: 0.78rem; }
     .tag { font-size: 0.72rem; padding: 0.05rem 0.35rem; border-radius: 3px; background: #2e2e5e; color: #c4b5fd; }
-    .status-sent, .status-resubscribed { color: #4ade80; }
+    .status-sent, .status-resubscribed, .status-confirmed { color: #4ade80; }
     .status-failed, .status-unsubscribed { color: #f87171; }
     .status-dry_run { color: #f0b429; }
     .status-admin_edit { color: #93c5fd; }
@@ -84,6 +84,7 @@
       </div>
       <div class="checks">
         <label><input type="checkbox" name="updates_active" id="f-active"> Updates active</label>
+        <label title="Ticking it confirms the address without the e-mail link"><input type="checkbox" name="confirmed" id="f-confirmed"> Confirmed</label>
         <label><input type="checkbox" name="marketing_consent" id="f-consent"> Marketing consent</label>
       </div>
       <div class="wide">
@@ -101,11 +102,12 @@
     {% if q %}<a href="{{ url_for('admin_subscribers') }}" style="align-self:center">Clear</a>{% endif %}
   </form>
   <div class="table-wrap">
-    <p class="sub" style="margin:0 0 0.5rem">Times are in UTC. A subscriber gets updates when Updates is Yes and a Sun sign is set.
-      "Make due" sends the current update at the next cron run; "Send now" sends it right away without changing the key.</p>
+    <p class="sub" style="margin:0 0 0.5rem">Times are in UTC. A subscriber gets updates when Updates is Yes, the address is confirmed and a Sun sign is set.
+      "Make due" sends the current update at the next cron run; "Send now" sends it right away without changing the key.
+      "Send confirmation" sends the confirmation e-mail again (shown while the address is not confirmed).</p>
     <table>
       <thead><tr>
-        <th>ID</th><th>E-mail</th><th>Sun sign</th><th>Updates</th><th title="Marketing consent">Consent</th>
+        <th>ID</th><th>E-mail</th><th>Sun sign</th><th>Updates</th><th title="Address confirmed by the link in the confirmation e-mail">Confirmed</th><th title="Marketing consent">Consent</th>
         <th>Unsubscribed at</th><th>Last update key</th><th title="Successful sends">Sent</th><th>Last sent</th><th>Created</th><th></th>
       </tr></thead>
       <tbody>
@@ -115,6 +117,7 @@
           <td class="truncate" title="{{ s.email }}">{{ s.email }}</td>
           <td class="nowrap">{% if s.sun_sign %}{{ symbols[s.sun_sign] }}&#xFE0E; {{ s.sun_sign }}{% else %}—{% endif %}</td>
           <td>{{ 'Yes' if s.updates_active else 'No' }}</td>
+          <td class="nowrap">{% if s.confirmed_at %}{{ s.confirmed_at.strftime('%d/%m/%Y %H:%M') }}{% else %}<span class="tag">not yet</span>{% if s.confirm_sent_at %}<br><span class="sub">e-mail {{ s.confirm_sent_at.strftime('%d/%m %H:%M') }}</span>{% endif %}{% endif %}</td>
           <td>{{ 'Yes' if s.marketing_consent else 'No' }}</td>
           <td class="nowrap">{{ s.unsubscribed_at.strftime('%d/%m/%Y %H:%M') if s.unsubscribed_at else '—' }}</td>
           <td class="nowrap">{{ s.last_update_key or '—' }}{% if s.last_update_key and s.last_update_key == current_key %} <span class="tag">current</span>{% endif %}</td>
@@ -124,7 +127,13 @@
           <td><div class="actions">
             <button type="button" class="secondary edit-btn" data-id="{{ s.id }}" data-email="{{ s.email }}"
               data-sign="{{ s.sun_sign or '' }}" data-key="{{ s.last_update_key or '' }}"
-              data-active="{{ 1 if s.updates_active else 0 }}" data-consent="{{ 1 if s.marketing_consent else 0 }}">Edit</button>
+              data-active="{{ 1 if s.updates_active else 0 }}" data-consent="{{ 1 if s.marketing_consent else 0 }}"
+              data-confirmed="{{ 1 if s.confirmed_at else 0 }}">Edit</button>
+            {% if s.updates_active and not s.confirmed_at %}
+            <form method="post" action="{{ url_for('admin_send_confirmation', sid=s.id) }}" data-email="{{ s.email }}"
+                  onsubmit="return confirm('Send the confirmation e-mail to ' + this.dataset.email + ' now?')">
+              <input type="hidden" name="q" value="{{ q }}"><button type="submit" class="secondary">Send confirmation</button></form>
+            {% endif %}
             <form method="post" action="{{ url_for('admin_make_subscriber_due', sid=s.id) }}" data-email="{{ s.email }}"
                   onsubmit="return confirm('Make ' + this.dataset.email + ' due? The cron job sends the current update at its next run.')">
               <input type="hidden" name="q" value="{{ q }}"><button type="submit" class="secondary">Make due</button></form>
@@ -137,7 +146,7 @@
           </div></td>
         </tr>
       {% else %}
-        <tr><td colspan="11">No subscribers{% if q %} match "{{ q }}"{% endif %}.</td></tr>
+        <tr><td colspan="12">No subscribers{% if q %} match "{{ q }}"{% endif %}.</td></tr>
       {% endfor %}
       </tbody>
     </table>
@@ -185,6 +194,7 @@
       form.action = saveUrl(d.id);
       $('f-email').value = d.email; $('f-sign').value = d.sign; $('f-key').value = d.key;
       $('f-active').checked = d.active === '1'; $('f-consent').checked = d.consent === '1';
+      $('f-confirmed').checked = d.confirmed === '1';
       $('form-title').textContent = 'Edit subscriber #' + d.id;
       card.hidden = false;
       window.scrollTo({ top: 0, behavior: 'smooth' });

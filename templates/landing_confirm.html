@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <meta name="referrer" content="no-referrer" />
+  <title>אישור ההרשמה לעדכוני התחזית</title>
+  <meta name="theme-color" content="#0b0620" />
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/static/favicon.ico" sizes="any" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Frank+Ruhl+Libre:wght@700&display=swap" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='landing/ds.css') }}" />
+  <style>
+    body { padding: 16px; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; }
+    .card { width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: var(--ds-space-4); text-align: center; }
+    .brand { color: var(--ds-color-gold); font-weight: 700; }
+  </style>
+</head>
+<body>
+  <main class="card ds-card">
+    <span class="brand"><span class="ds-glyph" aria-hidden="true">☽&#xFE0E;</span> ירח בטרנזיט</span>
+    {% if state == "confirm" %}
+      <h1 class="ds-heading ds-heading--lg">לאשר את ההרשמה?</h1>
+      <p class="ds-text">אחרי האישור נשלח לכם את התחזית במייל בכל פעם שהירח עובר למזל חדש.</p>
+      <form method="post">
+        <button type="submit" class="ds-btn ds-btn--primary ds-btn--block">כן, אני רוצה לקבל עדכונים</button>
+      </form>
+    {% elif state in ("done", "already") %}
+      <h1 class="ds-heading ds-heading--lg">{{ "ההרשמה אושרה" if state == "done" else "ההרשמה כבר אושרה" }}</h1>
+      <p class="ds-text">נשלח לכם את התחזית במייל בכל פעם שהירח עובר למזל חדש. בכל מייל יש קישור להפסקת העדכונים.</p>
+      <a class="ds-btn ds-btn--primary ds-btn--block" href="{{ forecast_url or '/lp/moon' }}">לתחזית שלכם עכשיו</a>
+    {% elif state == "inactive" %}
+      <h1 class="ds-heading ds-heading--lg">ההרשמה אינה פעילה</h1>
+      <p class="ds-text">ההרשמה הזו הופסקה מאז שנשלח המייל. אפשר להירשם שוב בעמוד התחזית.</p>
+      <a class="ds-btn ds-btn--ghost ds-btn--block" href="/lp/moon">לעמוד התחזית</a>
+    {% elif state == "error" %}
+      <h1 class="ds-heading ds-heading--lg">משהו השתבש</h1>
+      <p class="ds-text">לא הצלחנו לאשר את ההרשמה כרגע. נסו שוב בעוד כמה דקות.</p>
+    {% else %}
+      <h1 class="ds-heading ds-heading--lg">הקישור אינו תקין</h1>
+      <p class="ds-text">ייתכן שהקישור הועתק באופן חלקי. נסו ללחוץ שוב על כפתור האישור שבמייל.</p>
+    {% endif %}
+  </main>
+</body>
+</html>

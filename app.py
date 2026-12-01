@@ -790,7 +790,13 @@ def fetch_moon_transit_forecast(house, group):
 # ── Landing page (Hebrew, for ad campaigns) ──────────────────────────────────
 MEDIA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "media")
 LANDING_INTRO_VIDEO = "videos/Intro_for_secondary_moon.mp4"
-# Placeholder forecast videos until a dedicated video exists per forecast
+# Forecast videos: one per house + version (version = forecast group), in two shapes. File names:
+#   house-01-v1-square.mp4 (1:1, wide screens)   house-01-v1-portrait.mp4 (9:16, phones)
+# MOON_VIDEO_BASE_URL = where they live (e.g. a public Supabase Storage bucket URL); unset → media/videos/moon.
+# MOON_VIDEO_VERSIONS = versions that exist (default "1"); a group whose version is missing gets version 1.
+MOON_VIDEO_LOCAL_DIR = os.path.join(MEDIA_DIR, "videos", "moon")
+MOON_VIDEO_SHAPES = ("square", "portrait")
+# Placeholder forecast videos while no per-house video is available
 LANDING_FORECAST_VIDEO_GLOB = os.path.join(MEDIA_DIR, "videos", "video_demo_*.mp4")
 LANDING_DEFAULT_TZ = "Asia/Jerusalem"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
@@ -803,7 +809,7 @@ def site_url():
 
 
 def subscriber_token(purpose, landing_email_id):
-    """Signed token for a subscriber's link ("unsubscribe" or "visit"), or None when UNSUBSCRIBE_SECRET is
+    """Signed token for a subscriber's link ("unsubscribe", "visit" or "confirm"), or None when UNSUBSCRIBE_SECRET is
     not set. Signing the row id means a link cannot be guessed or changed to another person, and the purpose
     is signed too, so one kind of link can never be used as the other."""
     secret = os.environ.get("UNSUBSCRIBE_SECRET", "").strip()
@@ -820,6 +826,12 @@ def unsubscribe_token(landing_email_id):
 def unsubscribe_url(landing_email_id):
     token = unsubscribe_token(landing_email_id)
     return f"{site_url()}/lp/moon/unsubscribe/{landing_email_id}/{token}" if token else None
+
+
+def confirm_url(landing_email_id):
+    """Link in the confirmation e-mail (double opt-in): updates start only after it is used."""
+    token = subscriber_token("confirm", landing_email_id)
+    return f"{site_url()}/lp/moon/confirm/{landing_email_id}/{token}" if token else None
 
 
 def visit_url(landing_email_id):
@@ -848,13 +860,38 @@ def current_moon_update_key():
 
 
 def landing_welcome_mode():
-    """LANDING_WELCOME: off (default) | dry_run | on — the welcome e-mail sent right after sign-up."""
+    """LANDING_WELCOME: off (default) | dry_run | on — the confirmation e-mail sent right after sign-up
+    (double opt-in; the name is from when it was a welcome e-mail). With off, nobody can confirm."""
     mode = os.environ.get("LANDING_WELCOME", "").strip().lower()
     return mode if mode in ("off", "dry_run", "on") else "off"
 
 
-def start_landing_welcome(landing_email_id, email, sun_sign):
-    """Send the welcome e-mail in the background so the visitor does not wait for the mail provider."""
+# A confirmation e-mail is sent to the same address at most once in this period, so the sign-up form
+# cannot be used to flood someone's inbox.
+CONFIRM_RESEND_AFTER_MINUTES = 30
+
+
+def claim_confirmation_send(landing_email_id):
+    """Mark that a confirmation e-mail is going out, if the subscriber is still unconfirmed and none was
+    sent recently. Returns True if this caller may send it."""
+    with get_engine().begin() as conn:
+        row = conn.execute(
+            text(
+                """
+                UPDATE tbl_landing_emails SET confirm_sent_at = now()
+                WHERE id = :id AND updates_active AND confirmed_at IS NULL
+                  AND (confirm_sent_at IS NULL
+                       OR confirm_sent_at < now() - make_interval(mins => :minutes))
+                RETURNING id
+                """
+            ),
+            {"id": landing_email_id, "minutes": CONFIRM_RESEND_AFTER_MINUTES},
+        ).fetchone()
+    return row is not None
+
+
+def start_landing_confirmation(landing_email_id, email, sun_sign):
+    """Send the confirmation e-mail in the background so the visitor does not wait for the mail provider."""
     mode = landing_welcome_mode()
     if mode == "off" or not sun_sign:
         return
@@ -862,9 +899,10 @@ def start_landing_welcome(landing_email_id, email, sun_sign):
     def work():
         import send_emails  # imported here: send_emails imports this module
         try:
-            send_emails.send_welcome(landing_email_id, email, sun_sign, dry_run=mode == "dry_run")
+            if claim_confirmation_send(landing_email_id):
+                send_emails.send_confirmation(landing_email_id, email, sun_sign, dry_run=mode == "dry_run")
         except Exception as exc:  # never let a background failure surface anywhere but the log
-            app.logger.error("Welcome e-mail failed: %s", type(exc).__name__)
+            app.logger.error("Confirmation e-mail failed: %s", type(exc).__name__)
 
     threading.Thread(target=work, daemon=True).start()
 
@@ -906,15 +944,15 @@ def parse_landing_dob(value):
 
 def save_landing_email(email, marketing_consent, sun_sign=None):
     """Store a landing page e-mail once, in lower case, with the visitor's Sun sign (English name; the
-    date of birth itself is never stored). Consent, once given, is not cleared by a later submission
-    without the checkbox. The Sun sign of an active subscriber is kept (a sign-up on another device, perhaps
-    with someone else's date of birth, must not change whose forecast they get); it is only filled in when
-    missing, and replaced when a subscriber returns after unsubscribing. A new or returning subscriber is
-    marked as having seen the current Moon sign, so updates start with the next one. A failure is logged
-    without the address and never blocks the visitor.
+    date of birth itself is never stored). Updates start only after the address is confirmed (double
+    opt-in, confirmed_at). A confirmed, active subscriber is protected from changes by anyone else who
+    types the address: their Sun sign and consent are kept. An unconfirmed row takes the latest Sun sign;
+    a returning subscriber (after unsubscribing) must confirm again. A new or returning subscriber is
+    marked as having seen the current Moon sign. A failure is logged without the address and never
+    blocks the visitor.
 
-    Returns (id, kind, stored sun_sign) with kind "new", "reactivated" or "existing", or None if it could
-    not be saved."""
+    Returns (id, kind, stored sun_sign) with kind "new", "reactivated", "pending" (active, not confirmed
+    yet) or "existing" (active and confirmed), or None if it could not be saved."""
     engine = get_engine()
     if engine is None:
         app.logger.error("Could not save landing page e-mail: ASTRO_DB_URL is not set")
@@ -928,17 +966,24 @@ def save_landing_email(email, marketing_consent, sun_sign=None):
                     INSERT INTO tbl_landing_emails (email, marketing_consent, sun_sign, last_update_key)
                     VALUES (:email, :consent, :sun_sign, :key)
                     ON CONFLICT (email) DO UPDATE
-                    SET marketing_consent = tbl_landing_emails.marketing_consent OR EXCLUDED.marketing_consent,
-                        sun_sign = CASE WHEN tbl_landing_emails.updates_active
-                                        THEN COALESCE(tbl_landing_emails.sun_sign, EXCLUDED.sun_sign)
-                                        ELSE COALESCE(EXCLUDED.sun_sign, tbl_landing_emails.sun_sign) END,
+                    SET marketing_consent = CASE
+                            WHEN tbl_landing_emails.updates_active AND tbl_landing_emails.confirmed_at IS NOT NULL
+                            THEN tbl_landing_emails.marketing_consent
+                            ELSE tbl_landing_emails.marketing_consent OR EXCLUDED.marketing_consent END,
+                        sun_sign = CASE
+                            WHEN tbl_landing_emails.updates_active AND tbl_landing_emails.confirmed_at IS NOT NULL
+                            THEN COALESCE(tbl_landing_emails.sun_sign, EXCLUDED.sun_sign)
+                            ELSE COALESCE(EXCLUDED.sun_sign, tbl_landing_emails.sun_sign) END,
                         last_update_key = CASE WHEN tbl_landing_emails.updates_active
                                                THEN COALESCE(tbl_landing_emails.last_update_key,
                                                              EXCLUDED.last_update_key)
                                                ELSE EXCLUDED.last_update_key END,
+                        confirmed_at = CASE WHEN tbl_landing_emails.updates_active
+                                            THEN tbl_landing_emails.confirmed_at END,
                         updates_active = true,
                         unsubscribed_at = NULL
-                    RETURNING id, sun_sign, (SELECT updates_active FROM prev) AS prev_active
+                    RETURNING id, sun_sign, (SELECT updates_active FROM prev) AS prev_active,
+                              confirmed_at IS NOT NULL AS confirmed
                     """
                 ),
                 {"email": email.lower(), "consent": marketing_consent, "sun_sign": sun_sign,
@@ -947,7 +992,12 @@ def save_landing_email(email, marketing_consent, sun_sign=None):
     except Exception as exc:
         app.logger.error("Could not save landing page e-mail: %s", type(exc).__name__)
         return None
-    kind = "new" if row.prev_active is None else ("existing" if row.prev_active else "reactivated")
+    if row.prev_active is None:
+        kind = "new"
+    elif not row.prev_active:
+        kind = "reactivated"
+    else:
+        kind = "existing" if row.confirmed else "pending"
     return row.id, kind, row.sun_sign
 
 
@@ -969,11 +1019,13 @@ def landing_moon_subscribe():
     dob = parse_landing_dob(data.get("dob"))  # used only to work out the Sun sign; not stored
     sun_sign = sun_sign_on(dob) if dob else None
     saved = save_landing_email(email, data.get("marketing_consent") is True, sun_sign)
-    # Welcome only a new or returning subscriber: submitting the same address again sends nothing
-    if saved and saved[1] in ("new", "reactivated"):
-        start_landing_welcome(saved[0], email.lower(), saved[2])
+    # A confirmation e-mail for anyone not confirmed yet (at most once per CONFIRM_RESEND_AFTER_MINUTES);
+    # an already confirmed address gets nothing. The answer is the same either way, so the form never
+    # tells whether an address is subscribed.
+    if saved and saved[1] in ("new", "reactivated", "pending"):
+        start_landing_confirmation(saved[0], email.lower(), saved[2])
     if saved and saved[1] == "reactivated":
-        log_landing_event(saved[0], email.lower(), "resubscribed", "sign-up")
+        log_landing_event(saved[0], email.lower(), "resubscribed", "sign-up; awaiting confirmation")
     return jsonify({"ok": True})
 
 
@@ -982,8 +1034,9 @@ VISIT_CODE_RE = re.compile(r"(\d{1,18})\.([0-9a-f]{32})")
 
 @app.route("/lp/moon/visit", methods=["POST"])
 def landing_moon_visit():
-    """The personal link from an e-mail (#s=<id>.<token>): returns the subscriber's address, whether
-    updates are on, their Sun sign and the current forecast. Read-only."""
+    """The personal link from an e-mail (#s=<id>.<token>): returns the subscriber's address, their
+    status (active = confirmed and receiving updates, pending = not confirmed yet, unsubscribed), their
+    Sun sign and the current forecast. Read-only."""
     data = request.get_json() or {}
     m = VISIT_CODE_RE.fullmatch(str(data.get("s") or ""))
     expected = subscriber_token("visit", int(m.group(1))) if m else None
@@ -995,7 +1048,7 @@ def landing_moon_visit():
     try:
         with engine.connect() as conn:
             row = conn.execute(
-                text("SELECT email, sun_sign, updates_active FROM tbl_landing_emails WHERE id = :id"),
+                text("SELECT email, sun_sign, updates_active, confirmed_at FROM tbl_landing_emails WHERE id = :id"),
                 {"id": int(m.group(1))},
             ).fetchone()
     except Exception as exc:
@@ -1004,10 +1057,12 @@ def landing_moon_visit():
     if row is None or row.sun_sign not in ZODIAC_SIGNS:
         return jsonify({"error": "הקישור אינו תקף."}), 404
     sign = row.sun_sign
+    status = ("active" if row.confirmed_at else "pending") if row.updates_active else "unsubscribed"
     return jsonify(
         {
             "email": row.email,
-            "subscribed": bool(row.updates_active),
+            "status": status,
+            "subscribed": status == "active",
             "sign": {"sign": sign, "sign_he": ZODIAC_SIGNS_HE[sign], "symbol": ZODIAC_SYMBOLS[sign]},
             "forecast": landing_forecast_payload(sign, data.get("tz")),
         }
@@ -1015,7 +1070,7 @@ def landing_moon_visit():
 
 
 def log_landing_event(landing_email_id, email, status, note):
-    """One row in tbl_landing_email_log for a subscription change (unsubscribed / resubscribed /
+    """One row in tbl_landing_email_log for a subscription change (unsubscribed / resubscribed / confirmed /
     admin_edit). Never raises: the change itself has already been saved, the log row is extra."""
     engine = get_engine()
     if engine is None:
@@ -1069,6 +1124,50 @@ def landing_moon_unsubscribe(landing_email_id, token):
     return render_template("landing_unsubscribe.html", state="done")
 
 
+@app.route("/lp/moon/confirm/<int:landing_email_id>/<token>", methods=["GET", "POST"])
+def landing_moon_confirm(landing_email_id, token):
+    """The link in the confirmation e-mail. GET shows a confirm button (mail clients' link scanners open
+    links, so opening the link must not confirm by itself); POST confirms. Updates start with the next
+    Moon sign: the confirmed page links to the subscriber's forecast for the current one."""
+    expected = subscriber_token("confirm", landing_email_id)
+    if expected is None or not hmac.compare_digest(expected, token):
+        return render_template("landing_confirm.html", state="invalid"), 404
+    if request.method == "GET":
+        return render_template("landing_confirm.html", state="confirm")
+    engine = get_engine()
+    if engine is None:
+        return render_template("landing_confirm.html", state="error"), 503
+    try:
+        with engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    """
+                    UPDATE tbl_landing_emails
+                    SET confirmed_at = now(), last_update_key = COALESCE(:key, last_update_key)
+                    WHERE id = :id AND updates_active AND confirmed_at IS NULL
+                    RETURNING email
+                    """
+                ),
+                {"id": landing_email_id, "key": current_moon_update_key()},
+            ).fetchone()
+            current = None if row else conn.execute(
+                text("SELECT updates_active, confirmed_at FROM tbl_landing_emails WHERE id = :id"),
+                {"id": landing_email_id},
+            ).fetchone()
+    except Exception as exc:
+        app.logger.error("Could not confirm landing e-mail %s: %s", landing_email_id, type(exc).__name__)
+        return render_template("landing_confirm.html", state="error"), 500
+    if row is not None:
+        log_landing_event(landing_email_id, row.email, "confirmed", "link")
+        state = "done"
+    elif current is not None and current.updates_active and current.confirmed_at:
+        state = "already"   # a second click changes nothing
+    else:
+        state = "inactive"  # unsubscribed or deleted since the e-mail was sent
+    return render_template("landing_confirm.html", state=state,
+                           forecast_url=visit_url(landing_email_id) if state != "inactive" else None)
+
+
 @app.route("/lp/moon/forecast", methods=["POST"])
 def landing_moon_forecast():
     data = request.get_json() or {}
@@ -1091,8 +1190,7 @@ def landing_forecast_payload(sun_sign, tz):
     except RuntimeError:
         forecast_text = None
 
-    videos = glob.glob(LANDING_FORECAST_VIDEO_GLOB)
-    video = os.path.relpath(random.choice(videos), MEDIA_DIR).replace(os.sep, "/") if videos else None
+    videos = moon_forecast_videos(house, group)
 
     def fmt(dt):
         return dt.astimezone(local_tz).strftime("%d/%m %H:%M")
@@ -1108,8 +1206,32 @@ def landing_forecast_payload(sun_sign, tz):
         "house_number": house,
         "forecast_group": group,
         "forecast_text": forecast_text,
-        "video_url": f"/media/{video}" if video else None,
+        "video_version": videos["version"],
+        "video_square_url": videos["square"],
+        "video_portrait_url": videos["portrait"],
     }
+
+
+def moon_video_versions():
+    """Video versions that exist, from MOON_VIDEO_VERSIONS (e.g. "1" or "1,2"); always includes 1."""
+    raw = os.environ.get("MOON_VIDEO_VERSIONS", "1")
+    return {int(v) for v in re.findall(r"\d+", raw)} | {1}
+
+
+def moon_forecast_videos(house, group):
+    """URLs of the forecast video for a house + group in both shapes. Version = group when that version
+    exists, else 1. Without a base URL and without the local files, a random demo video is used for both."""
+    version = group if group in moon_video_versions() else 1
+    names = {shape: f"house-{house:02d}-v{version}-{shape}.mp4" for shape in MOON_VIDEO_SHAPES}
+    base = os.environ.get("MOON_VIDEO_BASE_URL", "").strip().rstrip("/")
+    if base:
+        return {"version": version, **{shape: f"{base}/{name}" for shape, name in names.items()}}
+    if all(os.path.isfile(os.path.join(MOON_VIDEO_LOCAL_DIR, n)) for n in names.values()):
+        return {"version": version, **{shape: f"/media/videos/moon/{name}" for shape, name in names.items()}}
+    demos = glob.glob(LANDING_FORECAST_VIDEO_GLOB)
+    demo = os.path.relpath(random.choice(demos), MEDIA_DIR).replace(os.sep, "/") if demos else None
+    url = f"/media/{demo}" if demo else None
+    return {"version": None, "square": url, "portrait": url}
 
 
 @app.route("/signs")
@@ -1363,7 +1485,7 @@ def admin_send_now(rid):
 
 
 # ── Admin: landing page subscribers and their e-mail log ─────────────────────
-SUBSCRIBER_FIELDS = ("email", "sun_sign", "marketing_consent", "updates_active", "last_update_key")
+SUBSCRIBER_FIELDS = ("email", "sun_sign", "marketing_consent", "updates_active", "confirmed", "last_update_key")
 # Makes a subscriber due at the cron job's next run (any key that is not the current period works)
 DUE_NOW_KEY = "2000-01-01T00:00Z"
 
@@ -1373,7 +1495,9 @@ def subscribers_redirect(msg, q=None):
 
 
 def fetch_subscriber(conn, sid):
-    return conn.execute(text("SELECT * FROM tbl_landing_emails WHERE id = :id"), {"id": sid}).fetchone()
+    return conn.execute(
+        text("SELECT *, confirmed_at IS NOT NULL AS confirmed FROM tbl_landing_emails WHERE id = :id"), {"id": sid}
+    ).fetchone()
 
 
 @app.route("/admin/subscribers")
@@ -1428,7 +1552,7 @@ def admin_subscribers():
         due_now_key=DUE_NOW_KEY,
         modes={
             "LANDING_UPDATES": send_emails.updates_mode(),
-            "LANDING_WELCOME": landing_welcome_mode(),
+            "LANDING_WELCOME (confirmation)": landing_welcome_mode(),
             "EMAIL_DRY_RUN": "on" if send_emails.env_dry_run() else "off",
             "UNSUBSCRIBE_SECRET": "set" if unsubscribe_token(0) else "NOT SET",
         },
@@ -1455,7 +1579,8 @@ def admin_save_subscriber(sid):
             return subscribers_redirect("Last update key must look like 2026-11-17T21:19Z (or be empty)", q)
     new = {
         "email": email, "sun_sign": sun_sign, "marketing_consent": f.get("marketing_consent") == "on",
-        "updates_active": f.get("updates_active") == "on", "last_update_key": key,
+        "updates_active": f.get("updates_active") == "on", "confirmed": f.get("confirmed") == "on",
+        "last_update_key": key,
     }
     engine = get_engine()
     try:
@@ -1470,7 +1595,8 @@ def admin_save_subscriber(sid):
                     SET email = :email, sun_sign = :sun_sign, marketing_consent = :marketing_consent,
                         last_update_key = :last_update_key, updates_active = :updates_active,
                         unsubscribed_at = CASE WHEN :updates_active THEN NULL
-                                               WHEN updates_active THEN now() ELSE unsubscribed_at END
+                                               WHEN updates_active THEN now() ELSE unsubscribed_at END,
+                        confirmed_at = CASE WHEN :confirmed THEN COALESCE(confirmed_at, now()) END
                     WHERE id = :id
                     """
                 ),
@@ -1529,6 +1655,32 @@ def admin_send_subscriber(sid):
         moon_update_key(moon_period_at(now_utc)), send_emails.env_dry_run(), now_utc,
     )
     return subscribers_redirect(f"Send now to #{sid}: {status}", q)
+
+
+@app.route("/admin/subscribers/<int:sid>/confirmation", methods=["POST"])
+def admin_send_confirmation(sid):
+    """Send the confirmation e-mail again to an unconfirmed subscriber right away (no resend limit;
+    EMAIL_DRY_RUN respected)."""
+    import send_emails  # imported here: send_emails imports this module
+    q = request.form.get("q", "")
+    engine = get_engine()
+    with engine.begin() as conn:
+        row = conn.execute(
+            text(
+                """
+                UPDATE tbl_landing_emails SET confirm_sent_at = now()
+                WHERE id = :id AND updates_active AND confirmed_at IS NULL
+                RETURNING id, email, sun_sign
+                """
+            ),
+            {"id": sid},
+        ).fetchone()
+    if row is None:
+        return subscribers_redirect(f"#{sid} is not waiting for confirmation (not found, unsubscribed or confirmed)", q)
+    if not row.sun_sign:
+        return subscribers_redirect(f"#{sid} has no Sun sign; set one first", q)
+    status = send_emails.send_confirmation(row.id, row.email, row.sun_sign, dry_run=send_emails.env_dry_run())
+    return subscribers_redirect(f"Confirmation e-mail to #{sid}: {status}", q)
 
 
 @app.route("/admin/subscribers/<int:sid>/delete", methods=["POST"])

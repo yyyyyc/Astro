@@ -373,7 +373,8 @@
       </form>
       <div class="subscribe__done" id="subscribe-done" hidden>
         <p class="ds-text" id="subscribe-done-text" tabindex="-1">
-          נעדכן אתכם במייל <bdi class="subscribe__email" id="subscribe-email" dir="ltr"></bdi> כשהתחזית משתנה.
+          <span id="subscribe-active">נעדכן אתכם במייל <bdi class="subscribe__email" data-sub-email dir="ltr"></bdi> כשהתחזית משתנה.</span>
+          <span id="subscribe-pending" hidden>כמעט סיימנו: שלחנו מייל אישור לכתובת <bdi class="subscribe__email" data-sub-email dir="ltr"></bdi>. לחצו על הכפתור שבמייל כדי להתחיל לקבל עדכונים. לא הגיע? בדקו גם בתיקיית הספאם או בקידומי מכירות.</span>
         </p>
         <div class="subscribe__done-actions">
           <button type="button" class="ds-btn ds-btn--ghost ds-btn--sm" id="subscribe-edit">שינוי כתובת המייל</button>
@@ -416,6 +417,8 @@
 
       const introVideo = $('intro-video');
       const forecastVideo = $('forecast-video');
+      // A missing or broken video file: say so; the forecast text is still in the card
+      forecastVideo.addEventListener('error', () => { $('result-video-note').hidden = false; });
       const wheel = $('wheel');
       const disc = $('wheel-disc');
       const steps = [$('step-dob'), $('step-result')];
@@ -574,10 +577,16 @@
           `הירח נמצא עכשיו במזל ${data.moon_sign_he}, בבית ${HOUSES_HE[data.house_number - 1]} שלכם ` +
           `(מ-${data.moon_start} עד ${data.moon_end}).`;
         $('dialog-body').textContent = data.forecast_text || 'טקסט התחזית אינו זמין כרגע. נסו שוב מאוחר יותר.';
-        $('result-video-note').hidden = Boolean(data.video_url);
+        // 1:1 beside the panel on wide screens (same breakpoint as the layout), 9:16 on phones
+        const wide = window.matchMedia('(min-width: 900px)').matches;
+        const videoUrl = wide ? data.video_square_url : data.video_portrait_url;
+        $('result-video-note').hidden = Boolean(videoUrl);
 
-        if (data.video_url) {
-          forecastVideo.src = data.video_url;
+        if (videoUrl) {
+          // Per-house videos have a .jpg poster next to them (prepare_moon_videos.py); demo videos do not
+          if (data.video_version) forecastVideo.poster = videoUrl.replace(/\.mp4$/, '.jpg');
+          else forecastVideo.removeAttribute('poster');
+          forecastVideo.src = videoUrl;
           forecastVideo.muted = false;
           forecastVideo.play().catch(() => {
             forecastVideo.muted = true;   // browser refused sound without a fresh tap
@@ -595,8 +604,11 @@
       if (savedAtLoad.dob && DS.dmyToIso(savedAtLoad.dob)) $('dob').defaultValue = savedAtLoad.dob;
 
       // ── 3. Optional e-mail sign-up under the video ─────────────────────────
-      function showSubscribed(email) {
-        $('subscribe-email').textContent = email;
+      // pending: signed up here but the address is not confirmed yet (confirmation e-mail sent)
+      function showSubscribed(email, pending) {
+        document.querySelectorAll('[data-sub-email]').forEach(el => { el.textContent = email; });
+        $('subscribe-active').hidden = !!pending;
+        $('subscribe-pending').hidden = !pending;
         $('email').value = email;
         $('subscribe-title').hidden = true;
         $('email-form').hidden = true;
@@ -625,13 +637,15 @@
           if (window.gtag) gtag('event', 'generate_lead');
         }
         const email = $('email').value.trim();
-        saveDetails({ email });
-        showSubscribed(email);
+        // Not known to be confirmed: an address that was already confirmed gets no e-mail and the
+        // server does not say which it is. The personal link in later e-mails clears this flag.
+        saveDetails({ email, pending: true });
+        showSubscribed(email, true);
         $('subscribe-done-text').focus();
       });
 
-      // Returning subscriber: show "we will update you at …" straight away
-      if (savedAtLoad.email) showSubscribed(savedAtLoad.email);
+      // Returning subscriber: show "we will update you at …" (or "confirm in your inbox") straight away
+      if (savedAtLoad.email) showSubscribed(savedAtLoad.email, savedAtLoad.pending === true);
       syncForgetButtons();
 
       // Personal link from an e-mail: skip the intro and show this subscriber's forecast on any device.
@@ -653,9 +667,9 @@
         await spinTo(data.sign.sign);
         $('wheel-title').textContent = `גלגל המזלות — מזל ${data.sign.sign_he}`;
         await showForecast(data.sign, data.forecast);
-        if (data.subscribed) {
-          saveDetails({ email: data.email });
-          showSubscribed(data.email);
+        if (data.status === 'active' || data.status === 'pending') {
+          saveDetails({ email: data.email, pending: data.status === 'pending' });
+          showSubscribed(data.email, data.status === 'pending');
         } else {
           $('email').value = data.email;   // unsubscribed earlier: offer to sign up again with the same address
         }

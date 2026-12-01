@@ -52,33 +52,45 @@ public.tbl_landing_emails
   id         bigint      NOT NULL PRIMARY KEY GENERATED ALWAYS AS IDENTITY
   email      text        NOT NULL UNIQUE CHECK (char_length(email) <= 254 AND email = lower(email))
   created_at timestamptz NOT NULL DEFAULT now()
-  marketing_consent boolean NOT NULL DEFAULT false  -- True once the visitor ticks the consent checkbox; send marketing only to these
+  marketing_consent boolean NOT NULL DEFAULT false  -- True once the visitor ticks the consent checkbox; send marketing only to
+                                                    -- these, and only when confirmed_at is set. Not changed by a sign-up
+                                                    -- for an address that is already active and confirmed
   sun_sign   text        NULL CHECK (sun_sign IN ('Aries', ..., 'Pisces'))  -- English name, from the date of birth at sign-up
-                                                  -- (the date itself is not stored); kept while updates_active (a repeat
-                                                  -- sign-up only fills it if NULL), replaced on sign-up after unsubscribing;
+                                                  -- (the date itself is not stored); kept while active and confirmed (a
+                                                  -- repeat sign-up only fills it if NULL), replaced on sign-up while
+                                                  -- unconfirmed or after unsubscribing;
                                                   -- NULL for rows saved before it existed.
                                                   -- Added by docs/sql/2026-11-18_landing_emails_sun_sign.sql
   updates_active  boolean     NOT NULL DEFAULT true  -- false after unsubscribing from forecast updates; a new sign-up sets it back
+                                                     -- (updates are sent only when updates_active AND confirmed_at IS NOT NULL)
   unsubscribed_at timestamptz NULL                   -- last unsubscribe from updates; cleared by a new sign-up
   last_update_key text        NULL                   -- start (UTC, 'YYYY-MM-DDTHH:MMZ') of the Moon sign period last sent
-                                                     -- (or signed up in); set by sign-up, claimed before sending. Added by
-                                                     -- docs/sql/2026-11-18_landing_updates.sql
+                                                     -- (or signed up / confirmed in); set by sign-up and by confirming, claimed
+                                                     -- before sending. Added by docs/sql/2026-11-18_landing_updates.sql
+  confirmed_at    timestamptz NULL                   -- when the address was confirmed (link in the confirmation e-mail, or the
+                                                     -- admin page); NULL = not confirmed, no updates. Cleared by a sign-up after
+                                                     -- unsubscribing. Rows from before double opt-in were set to created_at
+  confirm_sent_at timestamptz NULL                   -- last confirmation e-mail; resends at most once per 30 minutes
+                                                     -- confirmed_at and confirm_sent_at were added by
+                                                     -- docs/sql/2026-11-19_landing_confirmation.sql
 
 public.tbl_landing_email_log
-  -- One row per forecast update or welcome e-mail attempt to a landing page subscriber (send_emails.py, 5.8),
-  -- and one per subscription change (unsubscribe link, sign-up again, /admin/subscribers).
-  -- Welcome rows: update_key = the period at sign-up; recognised by their subject.
+  -- One row per forecast update or confirmation e-mail attempt to a landing page subscriber (send_emails.py, 5.8),
+  -- and one per subscription change (unsubscribe link, sign-up again, confirm link, /admin/subscribers).
+  -- Confirmation e-mail rows: update_key = the period at sign-up; recognised by their subject.
+  -- (Older rows with the subject "נרשמתם לעדכוני…" are welcome e-mails, sent before double opt-in.)
   id                  bigint      NOT NULL PRIMARY KEY GENERATED ALWAYS AS IDENTITY
   landing_email_id    bigint      NULL REFERENCES tbl_landing_emails(id) ON DELETE SET NULL
   email               text        NOT NULL                        -- copied, so the log survives a deleted subscriber
   update_key          text        NULL                            -- Moon sign period start (UTC); NULL for subscription changes
   sent_at             timestamptz NOT NULL DEFAULT now()          -- indexed (DESC); the time of the event
   status              text        NOT NULL CHECK (status IN ('sent', 'failed', 'dry_run',
-                                                             'unsubscribed', 'resubscribed', 'admin_edit'))
+                                                             'unsubscribed', 'resubscribed', 'confirmed', 'admin_edit'))
   note                text        NULL                            -- subscription changes: link | one-click | sign-up | admin
                                                                   -- (+ what the admin changed); NULL for e-mails
-                                                                  -- update_key NULL, the 3 new statuses and note were added by
-                                                                  -- docs/sql/2026-11-19_landing_log_events.sql
+                                                                  -- update_key NULL, the 4 new statuses and note were added by
+                                                                  -- docs/sql/2026-11-19_landing_log_events.sql and
+                                                                  -- docs/sql/2026-11-19_landing_confirmation.sql
   moon_sign           text        NULL                            -- English sign name
   sun_sign            text        NULL
   house               smallint    NULL                            -- 1-12, counted from the Sun sign

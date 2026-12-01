@@ -32,7 +32,7 @@ It answers four questions, plus a Hebrew landing page for ad campaigns:
 | Moon of Transit (landing) | `/lp/moon` | Same as Moon of Transit, as a short guided funnel in Hebrew for visitors from ads (e.g. Facebook) | ✅ |
 | Landing subscribers admin | `/admin/subscribers` | View and edit landing page subscribers and their e-mail log | ✅ |
 | Scheduled e-mails (test) | Render Cron Job + `/admin/recipients` | Sends the current Moon of Transit forecast by e-mail to test recipients on the days and times they chose | ✅ |
-| Forecast update e-mails | Render Cron Job + `/lp/moon/unsubscribe/…` | Sends landing page subscribers their own forecast once per Moon sign, and a welcome e-mail right after sign-up; off until `LANDING_UPDATES` / `LANDING_WELCOME` are set | ✅ |
+| Forecast update e-mails | Render Cron Job + `/lp/moon/unsubscribe/…` | Sends a confirmation e-mail right after sign-up (double opt-in), then sends confirmed landing page subscribers their own forecast once per Moon sign; off until `LANDING_WELCOME` / `LANDING_UPDATES` are set | ✅ |
 
 The site is **free and open**. There are no user accounts or payments (see section 8). The only login is the
 password-protected admin page (2.5).
@@ -95,9 +95,12 @@ also links to it with the **✦ Landing Page** button.
    summary, beside the video, so the whole step fits one screen without scrolling) is titled "רוצים לקבל עדכון כשהתחזית משתנה? השאירו
    אימייל" (Want an update when the forecast changes? Leave your e-mail), with the e-mail field, the marketing
    consent checkbox, the **שלחו לי עדכונים** (Send me updates) button and the privacy notice. After a valid
-   e-mail the title and form are replaced by "נעדכן אתכם במייל ‹address› כשהתחזית משתנה" (We will update you
-   at ‹address› when the forecast changes) and a **שינוי כתובת המייל** (Change e-mail address) button, which
-   shows the form again filled with the address. A changed address is saved as a new row; the previous one is
+   e-mail the title and form are replaced by "כמעט סיימנו: שלחנו מייל אישור לכתובת ‹address›…" (Almost done:
+   we sent a confirmation e-mail to ‹address›; click the button in it to start receiving updates; check spam
+   or Promotions if it did not arrive) and a **שינוי כתובת המייל** (Change e-mail address) button, which
+   shows the form again filled with the address. Updates start only after the address is confirmed (double
+   opt-in, 5.8 item 9). Once known to be confirmed (through the personal link, item 10), the box says
+   "נעדכן אתכם במייל ‹address› כשהתחזית משתנה" (We will update you at ‹address› when the forecast changes). A changed address is saved as a new row; the previous one is
    kept. (The former step with Yaron's photo that required the e-mail
    before the forecast was removed.)
 6. The forecast **text is not shown automatically**. The button **הצגת התחזית בטקסט** (Show the forecast
@@ -105,23 +108,26 @@ also links to it with the **✦ Landing Page** button.
 7. **בדיקה לתאריך לידה אחר** (Try another date of birth) returns to step 2.
 8. **Remembered on this device** ✅: after a forecast, the date of birth is kept in the visitor's browser
    (`localStorage`, key `lpMoonVisitor`), and after a sign-up so is the e-mail. On the next visit the date
-   field starts with the saved date, and the sign-up box shows "נעדכן אתכם במייל ‹address› כשהתחזית משתנה"
-   straight away. A note under the date form says the date is kept only in the browser. **שכחו אותי במכשיר
+   field starts with the saved date, and the sign-up box shows its message straight away: "check your inbox"
+   while the address is not known to be confirmed, otherwise "נעדכן אתכם במייל ‹address› כשהתחזית משתנה". A note under the date form says the date is kept only in the browser. **שכחו אותי במכשיר
    הזה** (Forget me on this device), shown when something is saved, clears it. Nothing about this is sent to
    the server. If the browser blocks storage, the page simply does not remember.
 9. **Another device** ✅: a device that does not remember the visitor shows the sign-up form as usual.
-   Entering an address that is already subscribed shows the same confirmation, adds no second row, sends no
-   second welcome e-mail and does **not** change the stored Sun sign (see 7). The page never says "already
+   Entering an address that is already subscribed and confirmed shows the same message, adds no second row,
+   sends no e-mail and does **not** change the stored Sun sign or consent (see 7). An address still waiting for
+   confirmation gets the confirmation e-mail again (at most once per 30 minutes). The page never says "already
    registered", so nobody can find out whether an address is on the list.
-10. **Personal link from an e-mail** ✅: the "לתחזית באתר" link in every update and welcome e-mail is
+10. **Personal link from an e-mail** ✅: the "לתחזית באתר" link in every update e-mail (and the button on the
+   page shown after confirming) is
    `/lp/moon#s=<id>.<code>`, the code being an HMAC of the row id with `UNSUBSCRIBE_SECRET` (signed for this
    purpose only, so it cannot unsubscribe and an unsubscribe code cannot open it). The code is in the `#`
    part, which browsers never send to the server; a script at the top of the page removes it from the address
    before Google Analytics and the Meta Pixel load. The page sends it to `POST /lp/moon/visit` (read-only),
-   which returns the address, whether updates are on, the stored Sun sign and the current forecast. The page
-   then skips the intro, spins the wheel to the Sun sign, shows the forecast and video, and, if subscribed,
-   shows "נעדכן אתכם במייל ‹address›…" and remembers the address on this device; if the subscriber had
-   unsubscribed, the form is shown filled with the address. A wrong or expired link: the page starts as usual.
+   which returns the address, the status (`active` = confirmed and receiving updates, `pending` = not
+   confirmed yet, `unsubscribed`), the stored Sun sign and the current forecast. The page then skips the
+   intro, spins the wheel to the Sun sign, shows the forecast and video, and, if active, shows "נעדכן אתכם
+   במייל ‹address›…" (if pending, the "check your inbox" message) and remembers the address on this device;
+   if the subscriber had unsubscribed, the form is shown filled with the address. A wrong or expired link: the page starts as usual.
 
 ### 2.5 Test e-mail recipients admin (`/admin/recipients`) ✅
 
@@ -149,21 +155,25 @@ login prompt). The page asks search engines not to index it.
 An English page for the site owner, with the same login and protections as 2.5 (both pages link to each
 other). It shows `tbl_landing_emails` and `tbl_landing_email_log` (5.8).
 
-1. **Status bar:** the current values of `LANDING_UPDATES`, `LANDING_WELCOME`, `EMAIL_DRY_RUN`, whether
+1. **Status bar:** the current values of `LANDING_UPDATES`, `LANDING_WELCOME` (the confirmation e-mail), `EMAIL_DRY_RUN`, whether
    `UNSUBSCRIBE_SECRET` is set, and the current Moon period key.
 2. **Filter** by part of the e-mail; it filters both tables.
-3. **Subscribers table:** id, e-mail, Sun sign, updates on/off, consent, unsubscribed at, last update key
+3. **Subscribers table:** id, e-mail, Sun sign, updates on/off, confirmed (time, or "not yet" with the time
+   of the last confirmation e-mail), consent, unsubscribed at, last update key
    (tagged "current" when it is the current period), number of successful sends, last send, created.
 4. **Edit:** e-mail, Sun sign (or none, which stops e-mails), last update key (`YYYY-MM-DDTHH:MMZ` or empty,
-   with shortcuts for the current period / due now / empty), updates active and marketing consent. Turning
+   with shortcuts for the current period / due now / empty), updates active, confirmed (ticking it confirms
+   the address without the e-mail link; unticking stops updates until confirmed) and marketing consent. Turning
    updates off sets `unsubscribed_at`; turning them on clears it. Turning updates off/on is logged as
    `unsubscribed`/`resubscribed` with note `admin`, other changes as `admin_edit` with what changed.
 5. **Make due:** sets `last_update_key` to an old value, so the cron job sends the current update at its next
    run (if `LANDING_UPDATES` is `dry_run`/`on`, 08:00–21:00 Israel time). Logged as `admin_edit`.
 6. **Send now:** sends the current update e-mail right away (a dry run when `EMAIL_DRY_RUN=1`), without
    changing `last_update_key`.
-7. **Delete:** removes the subscriber; their log rows are kept, and an `admin_edit` row records the deletion.
-8. **E-mail log:** the latest 200 rows: time, subscriber, status, note, period key, Moon and Sun sign, house,
+7. **Send confirmation** (only for an active, unconfirmed subscriber): sends the confirmation e-mail again
+   right away, without the 30-minute limit (a dry run when `EMAIL_DRY_RUN=1`).
+8. **Delete:** removes the subscriber; their log rows are kept, and an `admin_edit` row records the deletion.
+9. **E-mail log:** the latest 200 rows: time, subscriber, status, note, period key, Moon and Sun sign, house,
    group, subject, message ID, error.
 
 ## 3. Required user inputs
@@ -289,18 +299,35 @@ to a feature that is still planned.
    - The forecast text is looked up by house + group, as on the Moon of Transit page.
    - The browser's timezone is sent only to format the start and end times. If it is unknown or invalid,
      `Asia/Jerusalem` is used.
-3. **Forecast video:** there is no video per forecast yet, so the server picks **one at random** from
-   `media/videos/video_demo_*.mp4`. ❓ See section 9.
+3. **Forecast video:** ✅ one video per **house + version**, where version = forecast group (group 1 →
+   version 1, group 2 → version 2). Each video exists in two shapes: **1:1** (`square`) shown on screens at
+   least 900px wide, and **9:16** (`portrait`) shown on narrower screens (phones). File names:
+   `house-01-v1-square.mp4`, `house-01-v1-portrait.mp4` … `house-12-v2-portrait.mp4`, each with a `.jpg`
+   poster frame of the same name.
+   - **Where the files live:** the `MOON_VIDEO_BASE_URL` environment variable (e.g. a public Supabase Storage
+     bucket URL). When it is not set, the server looks in `media/videos/moon/`.
+   - **Which versions exist:** the `MOON_VIDEO_VERSIONS` environment variable (default `1`). A group whose
+     version is not listed gets version 1. **Currently only version 1 exists**; set it to `1,2` once the
+     version 2 videos are uploaded.
+   - **Fallback:** with no base URL and no local files for that house, a random demo video
+     (`media/videos/video_demo_*.mp4`) is shown. If a video fails to load, the page says the video is not
+     available; the forecast text stays readable.
+   - `prepare_moon_videos.py <input> <output>` compresses the exported files (720px, H.264, fast start),
+     renames them to this scheme, makes the posters and lists any missing house or shape.
 4. If the database is unavailable, the video and summary still appear, and the text pop-up says the text
    is not available right now.
 5. **E-mail sign-up step** (`POST /lp/moon/subscribe`), optional, from the form under the forecast video:
    the e-mail is validated, and the e-mail, the consent choice and the **Sun sign** are saved in
    `tbl_landing_emails` (section 7). The page sends the date of birth with the sign-up; the server uses it
-   only to work out the Sun sign and does not store it. If saving fails, the visitor still sees the confirmation message and the failure is logged
-   without the address.
+   only to work out the Sun sign and does not store it. A confirmation e-mail is then sent if the address is
+   not confirmed yet (5.8 item 9). The answer is the same in every case. If saving fails, the visitor still
+   sees the same message and the failure is logged without the address.
 6. **Personal link step** (`POST /lp/moon/visit`), only when the page was opened from an e-mail link
-   (2.4 item 10): checks the signed code and returns the subscriber's address, `updates_active`, Sun sign and
+   (2.4 item 10): checks the signed code and returns the subscriber's address, status (active / pending /
+   unsubscribed), Sun sign and
    the same forecast data as step 4, worked out from the stored Sun sign. Read-only; a wrong code gives 404.
+7. **Confirmation step** (`/lp/moon/confirm/<id>/<token>`), from the button in the confirmation e-mail
+   (5.8 item 9).
 
 **Design system** (`static/landing/ds.css`, `static/landing/ds.js`): every landing field uses the same
 classes (`ds-field`, `ds-input`, `ds-btn`…) and the same validation rules, declared on the field
@@ -347,7 +374,8 @@ UTC.
 The same cron run (`send_emails.py`) then runs a second, independent job, switched by **`LANDING_UPDATES`**:
 `off` (default, nothing happens), `dry_run` (everything except the send, logged as `dry_run`) or `on`.
 
-1. **Recipients:** every row of `tbl_landing_emails` with `updates_active` true and a known `sun_sign`,
+1. **Recipients:** every row of `tbl_landing_emails` with `updates_active` true, a **confirmed** address
+   (`confirmed_at` set, item 9) and a known `sun_sign`,
    **whether or not `marketing_consent` is ticked** (they asked for updates by signing up; the e-mails
    carry only the forecast, no offers). Rows saved before `sun_sign` existed are skipped.
 2. **When:** once per **Moon sign** (about every 2.5 days), not at the mid-sign group change. E-mails go out
@@ -355,8 +383,8 @@ The same cron run (`send_emails.py`) then runs a second, independent job, switch
 3. **Which update:** `last_update_key` holds the start (UTC, to the minute) of the Moon sign period last sent.
    A stored start within 1 hour of the current one counts as the same period (the start is computed to about
    a second, so two runs may differ slightly). **Sign-up** sets it to the current period (for a new subscriber,
-   or one returning after unsubscribing; a repeated sign-up keeps it), so the first update comes with the next
-   sign even when the sign changes at night. A row with no key (saved before this) is only marked, with no e-mail.
+   or one returning after unsubscribing; a repeated sign-up keeps it), and **confirming** sets it to the period
+   at that moment, so the first update comes with the next sign even when the sign changes at night. A row with no key (saved before this) is only marked, with no e-mail.
 4. **Claim before send:** `last_update_key` is moved to the new period only if no other run moved it first,
    so a Moon sign is never sent twice.
 5. **Content (Hebrew):** subject "הירח עבר למזל ‹Moon› – התחזית שלכם, בני מזל ‹Sun›"; which house that is for
@@ -365,30 +393,47 @@ The same cron run (`send_emails.py`) then runs a second, independent job, switch
    `List-Unsubscribe` and `List-Unsubscribe-Post` (one-click) headers.
 6. **Log:** one row per attempt in `tbl_landing_email_log`. Subscription changes are logged there too
    (`update_key` empty): `unsubscribed` (note `link` for the confirm button, `one-click` for a mail client's
-   unsubscribe, `admin`), `resubscribed` (note `sign-up` when an unsubscribed address signs up again on the
-   page, or `admin`) and `admin_edit` (2.6). Only a real change is logged; a second unsubscribe click adds
-   nothing. A failure to write the log row never undoes or blocks the change. These statuses need
-   `docs/sql/2026-11-19_landing_log_events.sql`.
+   unsubscribe, `admin`), `resubscribed` (note `sign-up; awaiting confirmation` when an unsubscribed address
+   signs up again on the page, or `admin`), `confirmed` (note `link`) and `admin_edit` (2.6; also an admin
+   confirming by hand). Only a real change is logged; a second unsubscribe or confirm click adds nothing. A
+   failure to write the log row never undoes or blocks the change.
 7. **Unsubscribe** (`/lp/moon/unsubscribe/<id>/<token>`): the token is an HMAC of the row id with
    `UNSUBSCRIBE_SECRET`, so a link cannot be guessed or changed to another person. Opening the link shows a
    confirm button (mail scanners open links, so opening alone changes nothing); confirming, or a mail client's
    one-click unsubscribe, sets `updates_active` false and `unsubscribed_at`. Signing up again on the page sets
-   `updates_active` back to true and restarts updates from the next Moon sign. With `LANDING_UPDATES=on` and no
+   `updates_active` back to true but clears `confirmed_at`: the address must be confirmed again (so nobody
+   else can re-subscribe it), and updates restart from the next Moon sign. With `LANDING_UPDATES=on` and no
    `UNSUBSCRIBE_SECRET`, the job sends nothing.
 8. `SITE_URL` (default `https://tertiary-progression.onrender.com`) is the base of the links in the e-mail.
-9. **Welcome e-mail** ✅: right after sign-up on `/lp/moon`, the **web service** (not the cron job) sends a
-   welcome e-mail in a background thread, so the page does not wait. Switched by **`LANDING_WELCOME`** on the
-   web service: `off` (default), `dry_run` or `on`; `EMAIL_DRY_RUN=1` also makes it a dry run. Sent only to a
-   **new** address or one **returning after unsubscribing**; submitting an active address again sends
-   nothing. Sent at any hour (it answers the visitor's own action), only when the Sun sign is known. Content:
-   subject "נרשמתם לעדכוני תחזית הירח – התחזית שלכם עכשיו, בני מזל ‹Sun›"; a thank-you and how often updates
-   come; the current Moon sign, house and until when; the current forecast text; the personal link to `/lp/moon`; and the
-   unsubscribe link and headers (needs `UNSUBSCRIBE_SECRET` and `BREVO_API_KEY`/`EMAIL_FROM` on the web
-   service). Logged in `tbl_landing_email_log` like an update, with the current period as `update_key`; a
-   welcome row is recognised by its subject.
+9. **Confirmation e-mail (double opt-in)** ✅: updates go only to an address whose owner confirmed it, so
+   an address typed by someone else, on purpose or by mistake, gets no automatic e-mails.
+   - **Sending:** right after sign-up on `/lp/moon`, the **web service** (not the cron job) sends it in a
+     background thread, so the page does not wait. Switched by **`LANDING_WELCOME`** on the web service
+     (the name is from when this was a welcome e-mail): `off` (default; then nobody can confirm), `dry_run`
+     or `on`; `EMAIL_DRY_RUN=1` also makes it a dry run. Sent to a new address, one returning after
+     unsubscribing, or one still unconfirmed, **at most once per 30 minutes per address**
+     (`confirm_sent_at`), so the form cannot be used to flood someone's inbox. A confirmed address gets
+     nothing. Sent at any hour, only when the Sun sign is known. Needs `UNSUBSCRIBE_SECRET` and
+     `BREVO_API_KEY`/`EMAIL_FROM` on the web service.
+   - **Content (Hebrew), no forecast:** subject "אשרו את ההרשמה לעדכוני תחזית הירח"; that they asked for
+     the Moon forecast for their Sun sign whenever the Moon changes sign (about every 2.5 days); a button
+     **אישור ההרשמה** (Confirm sign-up) with the link; "not you? ignore this e-mail, we will not send you
+     updates". No unsubscribe link or headers (it is a one-off, not a list e-mail). Logged in
+     `tbl_landing_email_log` like an update, with the current period as `update_key`; recognised by its subject.
+   - **Confirming** (`/lp/moon/confirm/<id>/<token>`, the token an HMAC of the row id signed for this purpose
+     only): opening the link shows a page with the button **כן, אני רוצה לקבל עדכונים** (Yes, I want updates);
+     opening alone changes nothing, because mail scanners open links. Confirming sets `confirmed_at`, sets
+     `last_update_key` to the current period and logs `confirmed`. The page then says the sign-up is
+     confirmed, with a button to the subscriber's personal forecast link (2.4 item 10). A second click says it
+     is already confirmed; a link of an address that has since unsubscribed or was deleted says the sign-up is
+     not active.
+   - **Existing subscribers:** everyone who signed up before double opt-in was marked as confirmed
+     (`docs/sql/2026-11-19_landing_confirmation.sql`).
+   - ❌ No reminder e-mail and no automatic deletion of addresses that never confirm.
 
 ❌ The sender is still a Gmail address. For delivery to inboxes, a domain verified in Brevo is needed before
-`LANDING_UPDATES=on` or `LANDING_WELCOME=on` for real visitors. ❓ See section 9.
+`LANDING_UPDATES=on` or `LANDING_WELCOME=on` for real visitors; until then the confirmation e-mail may land in
+spam or Promotions, and fewer visitors confirm. ❓ See section 9.
 
 ## 6. Mapping calculation results to forecast texts ✅
 
@@ -419,13 +464,16 @@ Rules:
   the visitor's own browser; see 2.4).
 - **Landing page e-mails** ✅. Each valid address is saved once, in lower
   case, with the time it was first entered, in `tbl_landing_emails`, together with the visitor's **Sun sign**
-  (`sun_sign`, for the personal update e-mails in 5.8; while the subscriber is active a later sign-up does not
-  change it, so a sign-up on another device with someone else's date of birth cannot switch their forecast; it
-  is filled in if missing and replaced when they sign up again after unsubscribing; NULL for rows saved before
-  this column was added). `marketing_consent` is true only after
-  the visitor ticks the checkbox, and a later submission without the tick does not clear it. Addresses saved
-  before the checkbox existed stay false. Forecast updates (5.8) go to every active subscriber with a known
-  Sun sign; marketing (offers) may be sent only where `marketing_consent` is true. Unsubscribing from updates
+  (`sun_sign`, for the personal update e-mails in 5.8; while the subscriber is active and confirmed a later
+  sign-up does not change it, so a sign-up on another device with someone else's date of birth cannot switch
+  their forecast; it is filled in if missing, and replaced by a sign-up while unconfirmed or after
+  unsubscribing; NULL for rows saved before this column was added). `confirmed_at` is set when the owner
+  confirms through the confirmation e-mail (5.8 item 9). `marketing_consent` is true only after
+  the visitor ticks the checkbox, and a later submission without the tick does not clear it; a submission for
+  an address that is already active and confirmed does not change it (only the owner's own sign-up counts).
+  Addresses saved before the checkbox existed stay false. Forecast updates (5.8) go to every active,
+  confirmed subscriber with a known Sun sign; marketing (offers) may be sent only where `marketing_consent`
+  is true **and** the address is confirmed. Unsubscribing from updates
   is automatic through the link in each update ✅ (`updates_active`, `unsubscribed_at`); there is no automatic
   withdrawal of marketing consent or deletion ❌; those requests go to the address in `EMAIL_OF_CONSENT`,
   shown in the page's notice. ❓ See section 9.
@@ -433,8 +481,9 @@ Rules:
   `tbl_test_recipients`. The cron job (5.7) updates `last_run` and inserts a row into `tbl_test_email_log`
   for every attempt.
 - **Update e-mails** ✅: the cron job (5.8) updates `last_update_key` in `tbl_landing_emails` and inserts a row
-  into `tbl_landing_email_log` for every attempt; sign-up sets `last_update_key` and the welcome e-mail adds a
-  log row too; the unsubscribe page updates `updates_active` and `unsubscribed_at` and logs the change; the
+  into `tbl_landing_email_log` for every attempt; sign-up sets `last_update_key` and the confirmation e-mail
+  sets `confirm_sent_at` and adds a log row too; the confirm page sets `confirmed_at` and `last_update_key` and
+  logs it; the unsubscribe page updates `updates_active` and `unsubscribed_at` and logs the change; the
   subscribers admin (2.6) edits and deletes rows of `tbl_landing_emails` and logs each change. These are the
   only other tables the site writes.
 - **Meta Pixel** ✅: when `META_PIXEL_ID` is set, `/lp/moon` loads the Pixel and sends `PageView` on load and
@@ -461,7 +510,7 @@ There are no user accounts, subscriptions, payment handling, usage limits or "pr
 related tables exist in the database.
 
 **Media files:** the `media/` folder is served at `/media/…`. The landing page uses the intro video,
-Yaron's photo, the demo videos (section 5.6) and `og_moon.png` as its link preview image (1200×630). The demo
+Yaron's photo, the per-house forecast videos or the demo videos (section 5.6) and `og_moon.png` as its link preview image (1200×630). The demo
 audio files are not used.
 
 ## 9. Business rules, validations and exceptions
@@ -507,9 +556,7 @@ audio files are not used.
 9. **Landing page privacy:** should e-mails without marketing consent be kept, and may the Pixel and Google
    Analytics start before the visitor reads the notice or agrees to cookies (especially for visitors from Europe)? The wording needs legal review. Will the
    e-mails go to a mailing service?
-10. **Landing page forecast videos** are a random demo video. How will each forecast (house + group)
-    map to its own video, and will the videos have captions?
-11. **Scheduled e-mails:** the production recipients are decided (landing page subscribers, 5.8) and the
+10. **Scheduled e-mails:** the production recipients are decided (landing page subscribers, 5.8) and the
     unsubscribe link exists. Still open: a **verified sending domain** in Brevo (the sender is a Gmail address),
     the future of the test e-mails (5.7) and their `forecast_type` rule, and English forecast texts if `en`
     recipients should get English.
@@ -538,7 +585,7 @@ audio files are not used.
 | ירח בטרנזיט (עמוד נחיתה) | `/lp/moon` | כמו ירח בטרנזיט, כתהליך קצר ומודרך בעברית למבקרים שמגיעים ממודעות (למשל פייסבוק) | ✅ |
 | ניהול הנרשמים בעמוד הנחיתה | `/admin/subscribers` | צפייה ועריכה של הנרשמים בעמוד הנחיתה ושל יומן המיילים שלהם | ✅ |
 | מיילים מתוזמנים (בדיקה) | Render Cron Job + ‏`/admin/recipients` | שולח במייל את תחזית הירח בטרנזיט הנוכחית לנמעני בדיקה בימים ובשעות שבחרו | ✅ |
-| מיילי עדכון תחזית | Render Cron Job + ‏`/lp/moon/unsubscribe/…` | שולח לנרשמים בעמוד הנחיתה את התחזית האישית שלהם פעם אחת בכל מזל של הירח, ומייל ברוכים הבאים מיד אחרי ההרשמה; כבוי עד שמגדירים `LANDING_UPDATES` / ‏`LANDING_WELCOME` | ✅ |
+| מיילי עדכון תחזית | Render Cron Job + ‏`/lp/moon/unsubscribe/…` | שולח מייל אישור מיד אחרי ההרשמה (אישור כפול), ואחר כך שולח לנרשמים שאישרו את התחזית האישית שלהם פעם אחת בכל מזל של הירח; כבוי עד שמגדירים `LANDING_WELCOME` / ‏`LANDING_UPDATES` | ✅ |
 
 האתר **חינמי ופתוח**. אין חשבונות משתמש או תשלומים (ראו סעיף 8). ההתחברות היחידה היא לעמוד הניהול המוגן
 בסיסמה (2.5).
@@ -597,24 +644,30 @@ audio files are not used.
 5. מופיעה **הרשמה אופציונלית במייל** (בטלפון מיד מתחת לסרטון; במסכים רחבים מתחת לסיכום התחזית, לצד הסרטון,
    כך שכל השלב נכנס במסך אחד ללא גלילה) עם הכותרת "רוצים לקבל עדכון כשהתחזית משתנה? השאירו אימייל",
    שדה המייל, תיבת ההסכמה לדיוור, הכפתור **שלחו לי עדכונים** והודעת הפרטיות. אחרי מייל תקין הכותרת והטופס
-   מוחלפים בהודעה "נעדכן אתכם במייל ‹כתובת› כשהתחזית משתנה" ובכפתור **שינוי כתובת המייל**, שמציג שוב את הטופס
-   כשהכתובת כבר בתוכו. כתובת שהשתנתה נשמרת כשורה חדשה; הכתובת הקודמת נשארת. (השלב הקודם עם התמונה של ירון, שדרש מייל לפני התחזית, הוסר.)
+   מוחלפים בהודעה "כמעט סיימנו: שלחנו מייל אישור לכתובת ‹כתובת›…" (לחצו על הכפתור שבמייל כדי להתחיל לקבל
+   עדכונים; אם לא הגיע, בדקו בספאם או בקידומי מכירות) ובכפתור **שינוי כתובת המייל**, שמציג שוב את הטופס
+   כשהכתובת כבר בתוכו. העדכונים מתחילים רק אחרי אישור הכתובת (אישור כפול, 5.8 סעיף 9). כשידוע שהכתובת אושרה
+   (דרך הקישור האישי, סעיף 10), התיבה מציגה "נעדכן אתכם במייל ‹כתובת› כשהתחזית משתנה". כתובת שהשתנתה נשמרת כשורה חדשה; הכתובת הקודמת נשארת. (השלב הקודם עם התמונה של ירון, שדרש מייל לפני התחזית, הוסר.)
 6. **טקסט התחזית לא מוצג אוטומטית.** הכפתור **הצגת התחזית בטקסט** פותח אותו בחלון קופץ.
 7. **בדיקה לתאריך לידה אחר** מחזיר לשלב 2.
 8. **זכירה במכשיר הזה** ✅: אחרי תחזית, תאריך הלידה נשמר בדפדפן של המבקר (`localStorage`, מפתח
    `lpMoonVisitor`), ואחרי הרשמה גם המייל. בביקור הבא שדה התאריך מתחיל בתאריך השמור, ותיבת ההרשמה מציגה מיד
-   "נעדכן אתכם במייל ‹כתובת› כשהתחזית משתנה". הערה מתחת לטופס התאריך מציינת שהתאריך נשמר בדפדפן בלבד.
+   את ההודעה שלה: "בדקו את תיבת הדואר" כל עוד לא ידוע שהכתובת אושרה, ואחרת "נעדכן אתכם במייל ‹כתובת› כשהתחזית
+   משתנה". הערה מתחת לטופס התאריך מציינת שהתאריך נשמר בדפדפן בלבד.
    **שכחו אותי במכשיר הזה**, שמוצג כשיש משהו שמור, מוחק אותו. דבר מזה אינו נשלח לשרת. אם הדפדפן חוסם אחסון,
    העמוד פשוט לא זוכר.
-9. **מכשיר אחר** ✅: מכשיר שאינו זוכר את המבקר מציג את טופס ההרשמה כרגיל. הזנת כתובת שכבר רשומה מציגה את אותו
-   אישור, אינה מוסיפה שורה שנייה, אינה שולחת מייל ברוכים הבאים נוסף ו**אינה** משנה את מזל השמש השמור (ראו 7).
+9. **מכשיר אחר** ✅: מכשיר שאינו זוכר את המבקר מציג את טופס ההרשמה כרגיל. הזנת כתובת שכבר רשומה ומאושרת מציגה
+   את אותה הודעה, אינה מוסיפה שורה שנייה, אינה שולחת מייל ו**אינה** משנה את מזל השמש השמור או את ההסכמה (ראו 7).
+   כתובת שעדיין ממתינה לאישור מקבלת שוב את מייל האישור (לכל היותר פעם ב-30 דקות).
    העמוד לעולם אינו אומר "כבר רשומים", כך שאיש אינו יכול לגלות אם כתובת נמצאת ברשימה.
-10. **קישור אישי מהמייל** ✅: הקישור "לתחזית באתר" בכל מייל עדכון וברוכים הבאים הוא `/lp/moon#s=<id>.<code>`,
+10. **קישור אישי מהמייל** ✅: הקישור "לתחזית באתר" בכל מייל עדכון (והכפתור בעמוד שמוצג אחרי האישור) הוא
+   `/lp/moon#s=<id>.<code>`,
    כשהקוד הוא HMAC של מזהה השורה עם `UNSUBSCRIBE_SECRET` (חתום למטרה זו בלבד, כך שאי אפשר להסיר בעזרתו, וקוד
    הסרה אינו פותח אותו). הקוד נמצא בחלק שאחרי `#`, שדפדפנים לעולם אינם שולחים לשרת; סקריפט בראש העמוד מסיר אותו
    מהכתובת לפני ש-Google Analytics והפיקסל של Meta נטענים. העמוד שולח אותו ל-`POST /lp/moon/visit` (קריאה בלבד),
-   שמחזיר את הכתובת, האם העדכונים פעילים, מזל השמש השמור והתחזית הנוכחית. אז העמוד מדלג על הפתיח, מסובב את
-   הגלגל למזל השמש, מציג את התחזית והסרטון, ואם המבקר רשום – מציג "נעדכן אתכם במייל ‹כתובת›…" וזוכר את הכתובת
+   שמחזיר את הכתובת, את המצב (`active` = אושר ומקבל עדכונים, `pending` = טרם אושר, `unsubscribed`), מזל השמש
+   השמור והתחזית הנוכחית. אז העמוד מדלג על הפתיח, מסובב את הגלגל למזל השמש, מציג את התחזית והסרטון, ואם המבקר
+   פעיל – מציג "נעדכן אתכם במייל ‹כתובת›…" (אם ממתין לאישור – את ההודעה "בדקו את תיבת הדואר") וזוכר את הכתובת
    במכשיר הזה; אם הוא הסיר את עצמו, הטופס מוצג עם הכתובת ממולאת. קישור שגוי: העמוד מתחיל כרגיל.
 
 ### 2.5 ניהול נמעני מיילים לבדיקה (`/admin/recipients`) ✅
@@ -641,20 +694,24 @@ audio files are not used.
 עמוד באנגלית לבעל האתר, עם אותה התחברות ואותן הגנות כמו ב-2.5 (שני העמודים מקשרים זה לזה). הוא מציג את
 `tbl_landing_emails` ואת `tbl_landing_email_log` (5.8).
 
-1. **שורת מצב:** הערכים הנוכחיים של `LANDING_UPDATES`, ‏`LANDING_WELCOME`, ‏`EMAIL_DRY_RUN`, האם `UNSUBSCRIBE_SECRET`
+1. **שורת מצב:** הערכים הנוכחיים של `LANDING_UPDATES`, ‏`LANDING_WELCOME` (מייל האישור), ‏`EMAIL_DRY_RUN`, האם `UNSUBSCRIBE_SECRET`
    מוגדר, ומפתח תקופת הירח הנוכחית.
 2. **סינון** לפי חלק מהמייל; מסנן את שתי הטבלאות.
-3. **טבלת הנרשמים:** מזהה, מייל, מזל שמש, עדכונים פעילים או לא, הסכמה, מועד ההסרה, מפתח העדכון האחרון (מסומן
+3. **טבלת הנרשמים:** מזהה, מייל, מזל שמש, עדכונים פעילים או לא, אישור (מועד האישור, או "not yet" עם מועד מייל
+   האישור האחרון), הסכמה, מועד ההסרה, מפתח העדכון האחרון (מסומן
    "current" כשהוא התקופה הנוכחית), מספר השליחות המוצלחות, השליחה האחרונה, מועד היצירה.
 4. **עריכה:** מייל, מזל שמש (או ללא, מה שעוצר את המיילים), מפתח העדכון האחרון (`YYYY-MM-DDTHH:MMZ` או ריק, עם
-   קיצורים לתקופה הנוכחית / due now / ריק), עדכונים פעילים והסכמה לדיוור. כיבוי העדכונים ממלא את `unsubscribed_at`;
+   קיצורים לתקופה הנוכחית / due now / ריק), עדכונים פעילים, מאושר (סימון מאשר את הכתובת בלי הקישור שבמייל; ביטול
+   הסימון עוצר את העדכונים עד לאישור) והסכמה לדיוור. כיבוי העדכונים ממלא את `unsubscribed_at`;
    הדלקתם מנקה אותו. כיבוי/הדלקה של העדכונים נרשמים ביומן כ-`unsubscribed`/`resubscribed` עם ההערה `admin`, ושינויים
    אחרים כ-`admin_edit` עם מה שהשתנה.
 5. **Make due:** מגדיר את `last_update_key` לערך ישן, כך שמשימת ה-Cron שולחת את העדכון הנוכחי בריצה הבאה (אם
    `LANDING_UPDATES` הוא `dry_run`/`on`, בין 08:00 ל-21:00 שעון ישראל). נרשם כ-`admin_edit`.
 6. **Send now:** שולח מיד את מייל העדכון הנוכחי (הרצה יבשה כאשר `EMAIL_DRY_RUN=1`), בלי לשנות את `last_update_key`.
-7. **Delete:** מוחק את הנרשם; שורות היומן שלו נשמרות, ושורת `admin_edit` מתעדת את המחיקה.
-8. **יומן המיילים:** 200 השורות האחרונות: זמן, נרשם, סטטוס, הערה, מפתח תקופה, מזל הירח והשמש, בית, קבוצה, נושא,
+7. **Send confirmation** (רק לנרשם פעיל שטרם אישר): שולח מיד שוב את מייל האישור, בלי מגבלת 30 הדקות (הרצה יבשה
+   כאשר `EMAIL_DRY_RUN=1`).
+8. **Delete:** מוחק את הנרשם; שורות היומן שלו נשמרות, ושורת `admin_edit` מתעדת את המחיקה.
+9. **יומן המיילים:** 200 השורות האחרונות: זמן, נרשם, סטטוס, הערה, מפתח תקופה, מזל הירח והשמש, בית, קבוצה, נושא,
    מזהה הודעה, שגיאה.
 
 ## 3. קלט נדרש מהמשתמש
@@ -776,16 +833,30 @@ audio files are not used.
    - טקסט התחזית נשלף לפי בית + קבוצה, כמו בעמוד הירח בטרנזיט.
    - אזור הזמן של הדפדפן נשלח רק כדי לעצב את שעות ההתחלה והסיום. אם הוא לא ידוע או לא תקין, נעשה
      שימוש ב-`Asia/Jerusalem`.
-3. **סרטון התחזית:** עדיין אין סרטון לכל תחזית, ולכן השרת בוחר **אחד באקראי** מתוך
-   `media/videos/video_demo_*.mp4`. ❓ ראו סעיף 9.
+3. **סרטון התחזית:** ✅ סרטון אחד לכל **בית + גרסה**, כאשר הגרסה = קבוצת התחזית (קבוצה 1 ← גרסה 1,
+   קבוצה 2 ← גרסה 2). כל סרטון קיים בשתי צורות: **1:1** (`square`) מוצג במסכים ברוחב 900px ומעלה,
+   ו-**9:16** (`portrait`) מוצג במסכים צרים יותר (טלפונים). שמות הקבצים:
+   `house-01-v1-square.mp4`, `house-01-v1-portrait.mp4` … `house-12-v2-portrait.mp4`, ולכל אחד תמונת
+   פוסטר `.jpg` באותו שם.
+   - **היכן הקבצים נמצאים:** משתנה הסביבה `MOON_VIDEO_BASE_URL` (למשל כתובת של bucket ציבורי ב-Supabase
+     Storage). כשהוא לא מוגדר, השרת מחפש בתיקייה `media/videos/moon/`.
+   - **אילו גרסאות קיימות:** משתנה הסביבה `MOON_VIDEO_VERSIONS` (ברירת מחדל `1`). קבוצה שהגרסה שלה לא
+     מופיעה מקבלת את גרסה 1. **כרגע קיימת רק גרסה 1**; יש לשנות ל-`1,2` אחרי העלאת סרטוני גרסה 2.
+   - **גיבוי:** כשאין כתובת בסיס ואין קבצים מקומיים לאותו בית, מוצג סרטון דוגמה אקראי
+     (`media/videos/video_demo_*.mp4`). אם סרטון לא נטען, העמוד מודיע שהסרטון אינו זמין; טקסט התחזית
+     נשאר זמין לקריאה.
+   - `prepare_moon_videos.py <input> <output>` דוחס את הקבצים המיוצאים (720px, H.264, התחלה מהירה),
+     משנה את שמם לפי השיטה הזו, יוצר את הפוסטרים ומדווח על בית או צורה חסרים.
 4. אם מסד הנתונים אינו זמין, הסרטון והסיכום עדיין מוצגים, והחלון הקופץ מודיע שהטקסט אינו זמין כרגע.
 5. **שלב ההרשמה במייל** (`POST /lp/moon/subscribe`), אופציונלי, מהטופס שמתחת לסרטון התחזית: המייל נבדק,
    והמייל, בחירת ההסכמה ו**מזל השמש** נשמרים בטבלה `tbl_landing_emails` (סעיף 7). העמוד שולח את תאריך הלידה
-   עם ההרשמה; השרת משתמש בו רק כדי לחשב את מזל השמש ואינו שומר אותו. אם השמירה נכשלת, המבקר עדיין רואה את
-   הודעת האישור, והכשל נרשם ביומן ללא הכתובת.
+   עם ההרשמה; השרת משתמש בו רק כדי לחשב את מזל השמש ואינו שומר אותו. לאחר מכן נשלח מייל אישור אם הכתובת טרם
+   אושרה (5.8 סעיף 9). התשובה זהה בכל המקרים. אם השמירה נכשלת, המבקר עדיין רואה את אותה הודעה, והכשל נרשם
+   ביומן ללא הכתובת.
 6. **שלב הקישור האישי** (`POST /lp/moon/visit`), רק כשהעמוד נפתח מקישור במייל (2.4 סעיף 10): בודק את הקוד
-   החתום ומחזיר את כתובת הנרשם, `updates_active`, מזל השמש ואותם נתוני תחזית כמו בשלב 4, מחושבים ממזל השמש השמור.
-   קריאה בלבד; קוד שגוי מחזיר 404.
+   החתום ומחזיר את כתובת הנרשם, המצב (פעיל / ממתין לאישור / הוסר), מזל השמש ואותם נתוני תחזית כמו בשלב 4,
+   מחושבים ממזל השמש השמור. קריאה בלבד; קוד שגוי מחזיר 404.
+7. **שלב האישור** (`/lp/moon/confirm/<id>/<token>`), מהכפתור שבמייל האישור (5.8 סעיף 9).
 
 **מערכת עיצוב** (`static/landing/ds.css`, `static/landing/ds.js`): כל שדות עמוד הנחיתה משתמשים באותן
 מחלקות (`ds-field`, `ds-input`, `ds-btn`…) ובאותם כללי בדיקה, שמוגדרים על השדה עצמו
@@ -829,7 +900,8 @@ audio files are not used.
 אותה ריצת Cron ‏(`send_emails.py`) מריצה אחר כך משימה שנייה ועצמאית, שנשלטת על ידי **`LANDING_UPDATES`**:
 `off` (ברירת מחדל, לא קורה דבר), `dry_run` (הכול חוץ מהשליחה, נרשם כ-`dry_run`) או `on`.
 
-1. **נמענים:** כל שורה ב-`tbl_landing_emails` שבה `updates_active` אמת ו-`sun_sign` ידוע, **בין אם
+1. **נמענים:** כל שורה ב-`tbl_landing_emails` שבה `updates_active` אמת, הכתובת **אושרה** (`confirmed_at`
+   מלא, סעיף 9) ו-`sun_sign` ידוע, **בין אם
    `marketing_consent` מסומן ובין אם לא** (הם ביקשו עדכונים כשנרשמו; המיילים כוללים רק את התחזית, ללא הצעות).
    שורות שנשמרו לפני שנוספה העמודה `sun_sign` מדולגות.
 2. **מתי:** פעם אחת בכל **מזל של הירח** (בערך כל 2.5 ימים), לא במעבר הקבוצה באמצע המזל. מיילים נשלחים רק בין
@@ -837,7 +909,8 @@ audio files are not used.
 3. **איזה עדכון:** ‏`last_update_key` שומר את תחילת תקופת המזל של הירח שנשלחה לאחרונה (UTC, ברמת הדקה).
    תחילה שמורה בטווח של שעה מהתחילה הנוכחית נחשבת לאותה תקופה (התחילה מחושבת בדיוק של כשנייה, ולכן שתי ריצות
    עשויות להיות שונות מעט). **ההרשמה** מגדירה אותו לתקופה הנוכחית (לנרשם חדש, או לנרשם שחוזר אחרי הסרה; הרשמה
-   חוזרת שומרת אותו), כך שהעדכון הראשון מגיע עם המזל הבא גם כשהמזל מתחלף בלילה. שורה ללא ערך (שנשמרה לפני כן)
+   חוזרת שומרת אותו), ו**האישור** מגדיר אותו לתקופה שבאותו רגע, כך שהעדכון הראשון מגיע עם המזל הבא גם כשהמזל
+   מתחלף בלילה. שורה ללא ערך (שנשמרה לפני כן)
    רק מסומנת, בלי מייל.
 4. **תפיסה לפני שליחה:** ‏`last_update_key` עובר לתקופה החדשה רק אם אף ריצה אחרת לא העבירה אותו קודם, כך
    שמזל של הירח לעולם אינו נשלח פעמיים.
@@ -846,26 +919,41 @@ audio files are not used.
    דרך Brevo כמו ב-5.7, עם הכותרות `List-Unsubscribe` ו-`List-Unsubscribe-Post` (הסרה בלחיצה אחת).
 6. **יומן:** שורה אחת לכל ניסיון בטבלה `tbl_landing_email_log`. גם שינויים במינוי נרשמים שם (`update_key` ריק):
    `unsubscribed` (הערה `link` לכפתור האישור, `one-click` להסרה מתוכנת הדואר, `admin`), ‏`resubscribed` (הערה
-   `sign-up` כשכתובת שהוסרה נרשמת שוב בעמוד, או `admin`) ו-`admin_edit` ‏(2.6). רק שינוי אמיתי נרשם; לחיצה שנייה על
-   ההסרה לא מוסיפה דבר. כשל ברישום שורת היומן לעולם אינו מבטל או חוסם את השינוי. הסטטוסים האלה דורשים את
-   `docs/sql/2026-11-19_landing_log_events.sql`.
+   `sign-up; awaiting confirmation` כשכתובת שהוסרה נרשמת שוב בעמוד, או `admin`), ‏`confirmed` (הערה `link`)
+   ו-`admin_edit` ‏(2.6; גם אישור ידני של מנהל). רק שינוי אמיתי נרשם; לחיצה שנייה על ההסרה או על האישור לא מוסיפה
+   דבר. כשל ברישום שורת היומן לעולם אינו מבטל או חוסם את השינוי.
 7. **הסרה** (`/lp/moon/unsubscribe/<id>/<token>`): הטוקן הוא HMAC של מזהה השורה עם `UNSUBSCRIBE_SECRET`, כך
    שאי אפשר לנחש קישור או לשנות אותו לאדם אחר. פתיחת הקישור מציגה כפתור אישור (סורקי דואר פותחים קישורים, ולכן
    פתיחה לבדה לא משנה דבר); האישור, או הסרה בלחיצה אחת מתוכנת הדואר, מגדירים את `updates_active` כשקר וממלאים
-   את `unsubscribed_at`. הרשמה מחדש בעמוד מחזירה את `updates_active` לאמת ומתחילה את העדכונים מחדש מהמזל הבא.
+   את `unsubscribed_at`. הרשמה מחדש בעמוד מחזירה את `updates_active` לאמת אבל מנקה את `confirmed_at`: יש לאשר
+   את הכתובת שוב (כך שאיש אחר אינו יכול לרשום אותה מחדש), והעדכונים מתחילים מחדש מהמזל הבא.
    כאשר `LANDING_UPDATES=on` ואין `UNSUBSCRIBE_SECRET`, המשימה לא שולחת דבר.
 8. ‏`SITE_URL` (ברירת מחדל `https://tertiary-progression.onrender.com`) הוא הבסיס של הקישורים במייל.
-9. **מייל ברוכים הבאים** ✅: מיד אחרי ההרשמה ב-`/lp/moon`, **שירות האתר** (לא משימת ה-Cron) שולח מייל ברוכים
-   הבאים ברקע, כך שהעמוד אינו ממתין. נשלט על ידי **`LANDING_WELCOME`** בשירות האתר: `off` (ברירת מחדל), `dry_run`
-   או `on`; גם `EMAIL_DRY_RUN=1` הופך אותו להרצה יבשה. נשלח רק לכתובת **חדשה** או לכתובת **שחוזרת אחרי הסרה**;
-   שליחה חוזרת של כתובת פעילה אינה שולחת דבר. נשלח בכל שעה (זו תגובה לפעולה של המבקר עצמו), ורק כשמזל השמש ידוע.
-   תוכן: נושא "נרשמתם לעדכוני תחזית הירח – התחזית שלכם עכשיו, בני מזל ‹שמש›"; תודה וכל כמה זמן מגיעים העדכונים;
-   מזל הירח הנוכחי, הבית ועד מתי; טקסט התחזית הנוכחי; הקישור האישי ל-`/lp/moon`; וקישור וכותרות ההסרה (נדרשים
-   `UNSUBSCRIBE_SECRET` ו-`BREVO_API_KEY`/`EMAIL_FROM` בשירות האתר). נרשם ב-`tbl_landing_email_log` כמו עדכון,
-   עם התקופה הנוכחית כ-`update_key`; שורת ברוכים הבאים מזוהה לפי הנושא.
+9. **מייל אישור (אישור כפול)** ✅: עדכונים נשלחים רק לכתובת שבעליה אישר אותה, כך שכתובת שמישהו אחר הקליד,
+   בכוונה או בטעות, אינה מקבלת מיילים אוטומטיים.
+   - **שליחה:** מיד אחרי ההרשמה ב-`/lp/moon`, **שירות האתר** (לא משימת ה-Cron) שולח אותו ברקע, כך שהעמוד אינו
+     ממתין. נשלט על ידי **`LANDING_WELCOME`** בשירות האתר (השם נשאר מהתקופה שבה זה היה מייל ברוכים הבאים):
+     `off` (ברירת מחדל; אז איש אינו יכול לאשר), `dry_run` או `on`; גם `EMAIL_DRY_RUN=1` הופך אותו להרצה יבשה.
+     נשלח לכתובת חדשה, לכתובת שחוזרת אחרי הסרה, או לכתובת שעדיין לא אושרה, **לכל היותר פעם ב-30 דקות לכל
+     כתובת** (`confirm_sent_at`), כך שאי אפשר להשתמש בטופס כדי להציף תיבת דואר של מישהו. כתובת מאושרת אינה
+     מקבלת דבר. נשלח בכל שעה, ורק כשמזל השמש ידוע. נדרשים `UNSUBSCRIBE_SECRET` ו-`BREVO_API_KEY`/`EMAIL_FROM`
+     בשירות האתר.
+   - **תוכן (בעברית), ללא תחזית:** נושא "אשרו את ההרשמה לעדכוני תחזית הירח"; שהם ביקשו לקבל את תחזית הירח
+     למזל השמש שלהם בכל פעם שהירח עובר מזל (בערך כל יומיים וחצי); כפתור **אישור ההרשמה** עם הקישור; "לא אתם
+     ביקשתם? אפשר להתעלם מהמייל, לא נשלח אליכם עדכונים". ללא קישור או כותרות הסרה (זה מייל חד-פעמי, לא דיוור).
+     נרשם ב-`tbl_landing_email_log` כמו עדכון, עם התקופה הנוכחית כ-`update_key`; מזוהה לפי הנושא.
+   - **האישור** (`/lp/moon/confirm/<id>/<token>`, הטוקן הוא HMAC של מזהה השורה, חתום למטרה זו בלבד): פתיחת הקישור
+     מציגה עמוד עם הכפתור **כן, אני רוצה לקבל עדכונים**; פתיחה לבדה לא משנה דבר, כי סורקי דואר פותחים קישורים.
+     האישור ממלא את `confirmed_at`, מגדיר את `last_update_key` לתקופה הנוכחית ורושם `confirmed`. אז העמוד מודיע
+     שההרשמה אושרה, עם כפתור לקישור התחזית האישי (2.4 סעיף 10). לחיצה שנייה מודיעה שההרשמה כבר אושרה; קישור של
+     כתובת שהוסרה או נמחקה מאז מודיע שההרשמה אינה פעילה.
+   - **נרשמים קיימים:** כל מי שנרשם לפני האישור הכפול סומן כמאושר
+     (`docs/sql/2026-11-19_landing_confirmation.sql`).
+   - ❌ אין מייל תזכורת ואין מחיקה אוטומטית של כתובות שלא אושרו.
 
 ❌ השולח הוא עדיין כתובת Gmail. כדי שהמיילים יגיעו לתיבת הדואר הנכנס, נדרש דומיין מאומת ב-Brevo לפני
-`LANDING_UPDATES=on` או `LANDING_WELCOME=on` למבקרים אמיתיים. ❓ ראו סעיף 9.
+`LANDING_UPDATES=on` או `LANDING_WELCOME=on` למבקרים אמיתיים; עד אז מייל האישור עלול להגיע לספאם או לקידומי
+מכירות, ופחות מבקרים יאשרו. ❓ ראו סעיף 9.
 
 ## 6. מיפוי תוצאות החישוב לטקסטי תחזית ✅
 
@@ -895,19 +983,21 @@ audio files are not used.
   של המשתמשים. תאריך הלידה אינו נשמר בשרת (עמוד הנחיתה שומר אותו רק בדפדפן של המבקר; ראו 2.4).
 - **כתובות המייל מעמוד הנחיתה** ✅. כל כתובת תקינה נשמרת פעם אחת, באותיות
   קטנות, עם מועד ההזנה הראשון, בטבלה `tbl_landing_emails`, יחד עם **מזל השמש** של המבקר (`sun_sign`, לצורך
-  מיילי העדכון האישיים שבסעיף 5.8; כל עוד הנרשם פעיל, הרשמה מאוחרת יותר אינה משנה אותו, כך שהרשמה במכשיר אחר
-  עם תאריך לידה של מישהו אחר אינה יכולה להחליף את התחזית שלו; הוא מתמלא אם חסר ומוחלף כשהנרשם נרשם מחדש אחרי
-  הסרה; NULL בשורות שנשמרו לפני שהעמודה נוספה). הערך `marketing_consent` הופך לאמת רק אחרי שהמבקר
-  מסמן את התיבה, ושליחה מאוחרת יותר ללא סימון אינה מבטלת אותו. כתובות שנשמרו לפני שנוספה התיבה נשארות עם הערך
-  שקר. עדכוני תחזית (5.8) נשלחים לכל נרשם פעיל שמזל השמש שלו ידוע; דיוור (הצעות) מותר רק כאשר `marketing_consent`
-  הוא אמת. ההסרה מהעדכונים אוטומטית דרך הקישור שבכל עדכון ✅ (`updates_active`, ‏`unsubscribed_at`); אין ביטול
+  מיילי העדכון האישיים שבסעיף 5.8; כל עוד הנרשם פעיל ומאושר, הרשמה מאוחרת יותר אינה משנה אותו, כך שהרשמה במכשיר
+  אחר עם תאריך לידה של מישהו אחר אינה יכולה להחליף את התחזית שלו; הוא מתמלא אם חסר, ומוחלף בהרשמה כל עוד הכתובת
+  לא אושרה או אחרי הסרה; NULL בשורות שנשמרו לפני שהעמודה נוספה). ‏`confirmed_at` מתמלא כשבעל הכתובת מאשר דרך מייל
+  האישור (5.8 סעיף 9). הערך `marketing_consent` הופך לאמת רק אחרי שהמבקר
+  מסמן את התיבה, ושליחה מאוחרת יותר ללא סימון אינה מבטלת אותו; שליחה עבור כתובת שכבר פעילה ומאושרת אינה משנה אותו
+  (רק הרשמה של בעל הכתובת עצמו נחשבת). כתובות שנשמרו לפני שנוספה התיבה נשארות עם הערך שקר. עדכוני תחזית (5.8)
+  נשלחים לכל נרשם פעיל ומאושר שמזל השמש שלו ידוע; דיוור (הצעות) מותר רק כאשר `marketing_consent` הוא אמת **וגם**
+  הכתובת אושרה. ההסרה מהעדכונים אוטומטית דרך הקישור שבכל עדכון ✅ (`updates_active`, ‏`unsubscribed_at`); אין ביטול
   אוטומטי של ההסכמה לדיוור או מחיקה ❌; בקשות כאלה מגיעות לכתובת שב-`EMAIL_OF_CONSENT`, המוצגת בהודעה שבעמוד.
   ❓ ראו סעיף 9.
 - **נמעני מיילים לבדיקה ויומן שליחות** ✅: עמוד הניהול (2.5) מוסיף, עורך ומוחק שורות ב-`tbl_test_recipients`.
   משימת ה-Cron ‏(5.7) מעדכנת את `last_run` ומוסיפה שורה ל-`tbl_test_email_log` בכל ניסיון.
 - **מיילי עדכון** ✅: משימת ה-Cron ‏(5.8) מעדכנת את `last_update_key` ב-`tbl_landing_emails` ומוסיפה שורה
-  ל-`tbl_landing_email_log` בכל ניסיון; ההרשמה מגדירה את `last_update_key` ומייל ברוכים הבאים מוסיף גם הוא שורה
-  ליומן; עמוד ההסרה מעדכן את `updates_active` ו-`unsubscribed_at` ורושם את השינוי ביומן; עמוד ניהול הנרשמים (2.6)
+  ל-`tbl_landing_email_log` בכל ניסיון; ההרשמה מגדירה את `last_update_key`, ומייל האישור ממלא את `confirm_sent_at`
+  ומוסיף גם הוא שורה ליומן; עמוד האישור ממלא את `confirmed_at` ואת `last_update_key` ורושם זאת ביומן; עמוד ההסרה מעדכן את `updates_active` ו-`unsubscribed_at` ורושם את השינוי ביומן; עמוד ניהול הנרשמים (2.6)
   עורך ומוחק שורות ב-`tbl_landing_emails` ורושם כל שינוי. אלה הטבלאות היחידות הנוספות שהאתר כותב אליהן.
 - **הפיקסל של Meta** ✅: כאשר `META_PIXEL_ID` מוגדר, העמוד `/lp/moon` טוען את הפיקסל ושולח `PageView` בטעינה
   ו-`Lead` פעם אחת בכל ביקור אחרי הרשמה עם מייל תקין. התצורה האוטומטית כבויה, והמייל, תאריך הלידה והתחזית אינם נשלחים.
@@ -932,7 +1022,7 @@ audio files are not used.
 בתשלומים, הגבלות שימוש או טקסטי "פרימיום". אין טבלאות כאלה במסד הנתונים.
 
 **קובצי מדיה:** התיקייה `media/` מוגשת בכתובת `/media/…`. עמוד הנחיתה משתמש בסרטון הפתיחה, בתמונה של
-ירון, בסרטוני הדוגמה (סעיף 5.6) וב-`og_moon.png` כתמונת התצוגה המקדימה של הקישור (1200×630). קובצי האודיו
+ירון, בסרטוני התחזית לפי בית או בסרטוני הדוגמה (סעיף 5.6) וב-`og_moon.png` כתמונת התצוגה המקדימה של הקישור (1200×630). קובצי האודיו
 לדוגמה אינם בשימוש.
 
 ## 9. כללים עסקיים, בדיקות תקינות וחריגים
@@ -977,9 +1067,7 @@ audio files are not used.
 8. **מעלה שלמה בחיתוך** משמשת בכל שליפות התחזית, ולא עיגול. יש לאשר.
 9. **פרטיות בעמוד הנחיתה:** האם לשמור כתובות מייל ללא הסכמה לדיוור, והאם מותר להפעיל את הפיקסל ואת Google
    Analytics לפני שהמבקר קרא את ההודעה או הסכים לעוגיות (במיוחד עבור מבקרים מאירופה)? הנוסח דורש בדיקה משפטית. האם הכתובות יועברו לשירות דיוור?
-10. **סרטוני התחזית בעמוד הנחיתה** הם סרטון דוגמה אקראי. איך כל תחזית (בית + קבוצה) תמופה לסרטון
-    משלה, והאם יהיו לסרטונים כתוביות?
-11. **מיילים מתוזמנים:** נמעני הייצור הוחלטו (הנרשמים בעמוד הנחיתה, 5.8) וקישור ההסרה קיים. עדיין פתוח:
+10. **מיילים מתוזמנים:** נמעני הייצור הוחלטו (הנרשמים בעמוד הנחיתה, 5.8) וקישור ההסרה קיים. עדיין פתוח:
     **דומיין שולח מאומת** ב-Brevo (השולח הוא כתובת Gmail), עתיד מיילי הבדיקה (5.7) והכלל עבור `forecast_type`,
     וטקסטי תחזית באנגלית אם נמעני `en` אמורים לקבל אנגלית.
 
