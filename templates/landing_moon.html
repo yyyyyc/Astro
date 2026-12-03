@@ -90,7 +90,7 @@
     .stage__frame { position: relative; }
     .stage__play {
       position: absolute; top: 50%; left: 50%; z-index: 2; transform: translate(-50%, -50%);
-      font-size: var(--ds-text-lg); padding-inline: var(--ds-space-6);
+      font-size: var(--ds-text-lg); padding-inline: var(--ds-space-6); white-space: nowrap;
       animation: attention 1.6s ease-in-out infinite;
     }
     .stage__play:hover { transform: translate(-50%, -50%) scale(1.04); }
@@ -103,10 +103,25 @@
     body.is-intro .stage { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
     body.is-intro #intro-wrap { height: 100%; min-height: 0; }
     body.is-intro #intro-wrap .stage__frame { flex: 1 1 0; min-height: 0; position: relative; }
-    body.is-intro #intro-wrap video { position: absolute; inset: 0; margin: auto; max-height: 100%; }
+    /* Explicit height + aspect ratio (9:16 until the file's own size is known): Safari sized the
+       video from its 300×150 default and showed it tiny */
+    body.is-intro #intro-wrap video {
+      position: absolute; inset: 0; margin: auto;
+      height: 100%; width: auto; max-height: 100%; aspect-ratio: 9 / 16; object-fit: contain;
+    }
     body.is-intro .lp-footer { display: none; }
 
     .wheel { position: relative; width: min(86vw, 400px, 58vh); aspect-ratio: 1; }
+
+    /* Phones, after the intro: the page title is dropped (each step card has its own heading), and the
+       wheel and forecast video are sized so the video is seen whole with the step card starting below it */
+    @media (max-width: 899px) {
+      body:not(.is-intro) .lp-intro { display: none; }
+      body:not(.is-intro) .lp-header { margin-bottom: var(--ds-space-3); }
+      body:not(.is-intro) .lp-main { gap: var(--ds-space-4); }
+      .wheel { width: min(72vw, 340px, 42vh); width: min(72vw, 340px, 42dvh); }
+      body:not(.is-intro) .stage__frame video { max-height: 58vh; max-height: 58dvh; }
+    }
 
     /* Wide screens: wheel / video beside the step panel, so every step fits without scrolling */
     @media (min-width: 900px) {
@@ -460,7 +475,9 @@
 
       function showStep(step) {
         steps.forEach(s => { s.hidden = s !== step; });
-        step.querySelector('[data-step-heading]').focus();
+        // Focus moves for screen readers, but the page does not jump past the wheel / video
+        step.querySelector('[data-step-heading]').focus({ preventScroll: true });
+        window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
       }
 
       async function postJson(url, body) {
@@ -511,6 +528,9 @@
       $('intro-sound').addEventListener('click', () => {
         introVideo.muted = !introVideo.muted;
         if (introVideo.paused) introVideo.play().catch(() => {});
+      });
+      introVideo.addEventListener('loadedmetadata', () => {
+        if (introVideo.videoWidth) introVideo.style.aspectRatio = `${introVideo.videoWidth} / ${introVideo.videoHeight}`;
       });
       introVideo.addEventListener('volumechange', syncSoundButton);
       introVideo.addEventListener('ended', finishIntro);
@@ -577,9 +597,9 @@
           `הירח נמצא עכשיו במזל ${data.moon_sign_he}, בבית ${HOUSES_HE[data.house_number - 1]} שלכם ` +
           `(מ-${data.moon_start} עד ${data.moon_end}).`;
         $('dialog-body').textContent = data.forecast_text || 'טקסט התחזית אינו זמין כרגע. נסו שוב מאוחר יותר.';
-        // 1:1 beside the panel on wide screens (same breakpoint as the layout), 9:16 on phones
-        const wide = window.matchMedia('(min-width: 900px)').matches;
-        const videoUrl = wide ? data.video_square_url : data.video_portrait_url;
+        // 1:1 on every screen: the 9:16 exports hold a 16:9 picture between black bars, which on a phone
+        // filled the screen and pushed the forecast card out of view. 9:16 is the fallback only.
+        const videoUrl = data.video_square_url || data.video_portrait_url;
         $('result-video-note').hidden = Boolean(videoUrl);
 
         if (videoUrl) {

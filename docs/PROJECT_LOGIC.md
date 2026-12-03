@@ -300,8 +300,11 @@ to a feature that is still planned.
    - The browser's timezone is sent only to format the start and end times. If it is unknown or invalid,
      `Asia/Jerusalem` is used.
 3. **Forecast video:** ✅ one video per **house + version**, where version = forecast group (group 1 →
-   version 1, group 2 → version 2). Each video exists in two shapes: **1:1** (`square`) shown on screens at
-   least 900px wide, and **9:16** (`portrait`) shown on narrower screens (phones). File names:
+   version 1, group 2 → version 2). Each video exists in two shapes: **1:1** (`square`), shown on every
+   screen, phones included, and **9:16** (`portrait`), used only when no square file exists. The current 9:16
+   exports hold a 16:9 picture between black bars, which on a phone filled the screen and pushed the
+   forecast card out of view. On phones, after the intro the page title is hidden and the wheel and video
+   are sized so the video is seen whole. File names:
    `house-01-v1-square.mp4`, `house-01-v1-portrait.mp4` … `house-12-v2-portrait.mp4`, each with a `.jpg`
    poster frame of the same name.
    - **Where the files live:** the `MOON_VIDEO_BASE_URL` environment variable (e.g. a public Supabase Storage
@@ -835,8 +838,10 @@ audio files are not used.
    - אזור הזמן של הדפדפן נשלח רק כדי לעצב את שעות ההתחלה והסיום. אם הוא לא ידוע או לא תקין, נעשה
      שימוש ב-`Asia/Jerusalem`.
 3. **סרטון התחזית:** ✅ סרטון אחד לכל **בית + גרסה**, כאשר הגרסה = קבוצת התחזית (קבוצה 1 ← גרסה 1,
-   קבוצה 2 ← גרסה 2). כל סרטון קיים בשתי צורות: **1:1** (`square`) מוצג במסכים ברוחב 900px ומעלה,
-   ו-**9:16** (`portrait`) מוצג במסכים צרים יותר (טלפונים). שמות הקבצים:
+   קבוצה 2 ← גרסה 2). כל סרטון קיים בשתי צורות: **1:1** (`square`) מוצג בכל המסכים, כולל טלפונים,
+   ו-**9:16** (`portrait`) משמש רק אם אין קובץ ריבועי. קובצי ה-9:16 הנוכחיים מכילים תמונה ברוחב 16:9 בין פסים
+   שחורים, ובטלפון הם מילאו את המסך ודחפו את כרטיס התחזית מחוץ לתצוגה. בטלפונים, אחרי סרטון הפתיחה כותרת
+   העמוד מוסתרת, והגלגל והסרטון מוקטנים כך שהסרטון נראה במלואו. שמות הקבצים:
    `house-01-v1-square.mp4`, `house-01-v1-portrait.mp4` … `house-12-v2-portrait.mp4`, ולכל אחד תמונת
    פוסטר `.jpg` באותו שם.
    - **היכן הקבצים נמצאים:** משתנה הסביבה `MOON_VIDEO_BASE_URL` (למשל כתובת של bucket ציבורי ב-Supabase
