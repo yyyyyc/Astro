@@ -360,8 +360,9 @@ with `data-ds-picker="date"` get a calendar button that opens the browser's date
    and end times are shown in the recipient's timezone. `language` chooses the wording around the text
    (`he` right-to-left, `en`); the forecast text itself is always the Hebrew text from the database.
 5. Sends it through the **Brevo** transactional API (`BREVO_API_KEY`; sender `EMAIL_FROM`, a sender verified
-   in Brevo, with the name `EMAIL_FROM_NAME`, default "Astro Forecast"). There is no own domain yet, so the
-   sender is a Gmail address and some e-mails may land in spam.
+   in Brevo, with the name `EMAIL_FROM_NAME`, default "Astro Forecast"). The sender is
+   `forecast@astrooutlook.com`; the domain `astrooutlook.com` is authenticated in Brevo (DKIM, DMARC), and
+   Brevo's link tracking uses the branded subdomain `em.astrooutlook.com`.
 6. Writes one row to `tbl_test_email_log` per attempt: `sent`, `failed` (with the error) or `dry_run`.
 
 `EMAIL_DRY_RUN=1` (or `--dry-run`) does everything except the actual send. `--check` only prints who is
@@ -404,7 +405,7 @@ The same cron run (`send_emails.py`) then runs a second, independent job, switch
    `updates_active` back to true but clears `confirmed_at`: the address must be confirmed again (so nobody
    else can re-subscribe it), and updates restart from the next Moon sign. With `LANDING_UPDATES=on` and no
    `UNSUBSCRIBE_SECRET`, the job sends nothing.
-8. `SITE_URL` (default `https://tertiary-progression.onrender.com`) is the base of the links in the e-mail.
+8. `SITE_URL` (default `https://astrooutlook.com`) is the base of the links in the e-mail.
 9. **Confirmation e-mail (double opt-in)** ✅: updates go only to an address whose owner confirmed it, so
    an address typed by someone else, on purpose or by mistake, gets no automatic e-mails.
    - **Sending:** right after sign-up on `/lp/moon`, the **web service** (not the cron job) sends it in a
@@ -431,9 +432,10 @@ The same cron run (`send_emails.py`) then runs a second, independent job, switch
      (`docs/sql/2026-11-19_landing_confirmation.sql`).
    - ❌ No reminder e-mail and no automatic deletion of addresses that never confirm.
 
-❌ The sender is still a Gmail address. For delivery to inboxes, a domain verified in Brevo is needed before
-`LANDING_UPDATES=on` or `LANDING_WELCOME=on` for real visitors; until then the confirmation e-mail may land in
-spam or Promotions, and fewer visitors confirm. ❓ See section 9.
+✅ **Own domain:** the site runs at `https://astrooutlook.com` (Render custom domain, DNS in Cloudflare;
+`www` redirects to it, and `tertiary-progression.onrender.com` still works). E-mails are sent from
+`forecast@astrooutlook.com`, a domain authenticated in Brevo; mail to that address is forwarded by Cloudflare
+Email Routing. ❓ See section 9.
 
 ## 6. Mapping calculation results to forecast texts ✅
 
@@ -556,9 +558,8 @@ audio files are not used.
 9. **Landing page privacy:** should e-mails without marketing consent be kept, and may the Pixel and Google
    Analytics start before the visitor reads the notice or agrees to cookies (especially for visitors from Europe)? The wording needs legal review. Will the
    e-mails go to a mailing service?
-10. **Scheduled e-mails:** the production recipients are decided (landing page subscribers, 5.8) and the
-    unsubscribe link exists. Still open: a **verified sending domain** in Brevo (the sender is a Gmail address),
-    the future of the test e-mails (5.7) and their `forecast_type` rule, and English forecast texts if `en`
+10. **Scheduled e-mails:** the production recipients are decided (landing page subscribers, 5.8), the
+    unsubscribe link exists, and the sending domain is verified in Brevo. Still open: the future of the test e-mails (5.7) and their `forecast_type` rule, and English forecast texts if `en`
     recipients should get English.
 
 ---
@@ -887,8 +888,9 @@ audio files are not used.
    `tbl_moon_of_transit_daily_forecasts`. זמני ההתחלה והסיום מוצגים באזור הזמן של הנמען. `language` קובע את
    הנוסח שמסביב לטקסט (`he` מימין לשמאל, `en`); טקסט התחזית עצמו הוא תמיד הטקסט העברי ממסד הנתונים.
 5. המייל נשלח דרך ה-API של **Brevo** ‏(`BREVO_API_KEY`; שולח `EMAIL_FROM`, כתובת שאומתה ב-Brevo, עם השם
-   `EMAIL_FROM_NAME`, ברירת מחדל "Astro Forecast"). עדיין אין דומיין משלנו, ולכן השולח הוא כתובת Gmail וחלק
-   מהמיילים עלולים להגיע לספאם.
+   `EMAIL_FROM_NAME`, ברירת מחדל "Astro Forecast"). השולח הוא `forecast@astrooutlook.com`; הדומיין
+   `astrooutlook.com` מאומת ב-Brevo ‏(DKIM, ‏DMARC), ומעקב הקישורים של Brevo משתמש בתת-הדומיין הממותג
+   `em.astrooutlook.com`.
 6. לכל ניסיון נכתבת שורה אחת ב-`tbl_test_email_log`: ‏`sent`, ‏`failed` (עם השגיאה) או `dry_run`.
 
 `EMAIL_DRY_RUN=1` (או `--dry-run`) מבצע הכול חוץ מהשליחה עצמה. `--check` רק מדפיס מי צריך לקבל מייל ואינו
@@ -928,7 +930,7 @@ audio files are not used.
    את `unsubscribed_at`. הרשמה מחדש בעמוד מחזירה את `updates_active` לאמת אבל מנקה את `confirmed_at`: יש לאשר
    את הכתובת שוב (כך שאיש אחר אינו יכול לרשום אותה מחדש), והעדכונים מתחילים מחדש מהמזל הבא.
    כאשר `LANDING_UPDATES=on` ואין `UNSUBSCRIBE_SECRET`, המשימה לא שולחת דבר.
-8. ‏`SITE_URL` (ברירת מחדל `https://tertiary-progression.onrender.com`) הוא הבסיס של הקישורים במייל.
+8. ‏`SITE_URL` (ברירת מחדל `https://astrooutlook.com`) הוא הבסיס של הקישורים במייל.
 9. **מייל אישור (אישור כפול)** ✅: עדכונים נשלחים רק לכתובת שבעליה אישר אותה, כך שכתובת שמישהו אחר הקליד,
    בכוונה או בטעות, אינה מקבלת מיילים אוטומטיים.
    - **שליחה:** מיד אחרי ההרשמה ב-`/lp/moon`, **שירות האתר** (לא משימת ה-Cron) שולח אותו ברקע, כך שהעמוד אינו
@@ -951,9 +953,9 @@ audio files are not used.
      (`docs/sql/2026-11-19_landing_confirmation.sql`).
    - ❌ אין מייל תזכורת ואין מחיקה אוטומטית של כתובות שלא אושרו.
 
-❌ השולח הוא עדיין כתובת Gmail. כדי שהמיילים יגיעו לתיבת הדואר הנכנס, נדרש דומיין מאומת ב-Brevo לפני
-`LANDING_UPDATES=on` או `LANDING_WELCOME=on` למבקרים אמיתיים; עד אז מייל האישור עלול להגיע לספאם או לקידומי
-מכירות, ופחות מבקרים יאשרו. ❓ ראו סעיף 9.
+✅ **דומיין משלנו:** האתר פועל בכתובת `https://astrooutlook.com` (דומיין מותאם ב-Render, ‏DNS ב-Cloudflare;
+`www` מפנה אליו, ו-`tertiary-progression.onrender.com` עדיין עובד). המיילים נשלחים מ-`forecast@astrooutlook.com`,
+דומיין מאומת ב-Brevo; דואר לכתובת זו מועבר דרך Cloudflare Email Routing. ❓ ראו סעיף 9.
 
 ## 6. מיפוי תוצאות החישוב לטקסטי תחזית ✅
 
@@ -1067,8 +1069,8 @@ audio files are not used.
 8. **מעלה שלמה בחיתוך** משמשת בכל שליפות התחזית, ולא עיגול. יש לאשר.
 9. **פרטיות בעמוד הנחיתה:** האם לשמור כתובות מייל ללא הסכמה לדיוור, והאם מותר להפעיל את הפיקסל ואת Google
    Analytics לפני שהמבקר קרא את ההודעה או הסכים לעוגיות (במיוחד עבור מבקרים מאירופה)? הנוסח דורש בדיקה משפטית. האם הכתובות יועברו לשירות דיוור?
-10. **מיילים מתוזמנים:** נמעני הייצור הוחלטו (הנרשמים בעמוד הנחיתה, 5.8) וקישור ההסרה קיים. עדיין פתוח:
-    **דומיין שולח מאומת** ב-Brevo (השולח הוא כתובת Gmail), עתיד מיילי הבדיקה (5.7) והכלל עבור `forecast_type`,
+10. **מיילים מתוזמנים:** נמעני הייצור הוחלטו (הנרשמים בעמוד הנחיתה, 5.8) וקישור ההסרה קיים,
+    והדומיין השולח מאומת ב-Brevo. עדיין פתוח: עתיד מיילי הבדיקה (5.7) והכלל עבור `forecast_type`,
     וטקסטי תחזית באנגלית אם נמעני `en` אמורים לקבל אנגלית.
 
 </div>

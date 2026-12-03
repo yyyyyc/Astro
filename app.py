@@ -800,7 +800,7 @@ MOON_VIDEO_SHAPES = ("square", "portrait")
 LANDING_FORECAST_VIDEO_GLOB = os.path.join(MEDIA_DIR, "videos", "video_demo_*.mp4")
 LANDING_DEFAULT_TZ = "Asia/Jerusalem"
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
-DEFAULT_SITE_URL = "https://tertiary-progression.onrender.com"
+DEFAULT_SITE_URL = "https://astrooutlook.com"
 
 
 def site_url():
@@ -931,6 +931,7 @@ def landing_moon():
         signs=signs,
         meta_pixel_id=pixel_id if pixel_id.isdigit() else None,
         consent_email=os.environ.get("EMAIL_OF_CONSENT", "").strip() or None,
+        site_url=site_url(),
     )
 
 

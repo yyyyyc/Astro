@@ -27,7 +27,7 @@ Environment:
     EMAIL_DRY_RUN       "1" = do everything except the actual send; log status "dry_run" (both jobs)
     LANDING_UPDATES     off (default) | dry_run | on — the landing page update job
     UNSUBSCRIBE_SECRET  signs unsubscribe links; required for LANDING_UPDATES=on (same value on the web service)
-    SITE_URL            public site address used in e-mail links (default https://tertiary-progression.onrender.com)
+    SITE_URL            public site address used in e-mail links (default https://astrooutlook.com)
 
 Options:
     --dry-run        same as EMAIL_DRY_RUN=1 for this run
