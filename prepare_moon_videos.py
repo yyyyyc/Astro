@@ -50,6 +50,8 @@ def run(cmd):
 
 def main():
     global FFMPEG
+    # The Windows console code page (cp1252) cannot print "→" or Hebrew file names
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     src_dir, out_dir = Path(sys.argv[1]), Path(sys.argv[2])
