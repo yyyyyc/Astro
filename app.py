@@ -1695,5 +1695,80 @@ def admin_delete_subscriber(sid):
     return subscribers_redirect(f"Subscriber #{sid} deleted (its log rows are kept)", q)
 
 
+# ── Admin: Moon of Transit forecasts (video + editable text per house + group) ─
+MOON_TEXT_MAX = 20000
+
+
+@app.route("/admin/moon-forecasts")
+def admin_moon_forecasts():
+    engine = get_engine()
+    if engine is None:
+        return "ASTRO_DB_URL environment variable is not set.", 500
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT f.moon_location, f.forecast_group, f.forecast_id, t.forecast_text
+                FROM tbl_moon_of_transit_daily_forecasts f
+                LEFT JOIN tbl_moon_of_transit_daily_forecasts_texts t ON t.forecast_id = f.forecast_id
+                ORDER BY f.moon_location, f.forecast_group
+                """
+            )
+        ).fetchall()
+    houses = {}
+    for r in rows:
+        houses.setdefault(r.moon_location, []).append(
+            {
+                "house": r.moon_location,
+                "group": r.forecast_group,
+                "forecast_id": r.forecast_id,
+                "text": r.forecast_text or "",
+                # The same video the landing page shows for this house + group
+                "videos": moon_forecast_videos(r.moon_location, r.forecast_group),
+            }
+        )
+    return render_template(
+        "admin_moon_forecasts.html",
+        houses=sorted(houses.items()),
+        ordinals=HOUSE_ORDINALS,
+        text_max=MOON_TEXT_MAX,
+    )
+
+
+@app.route("/admin/moon-forecasts/save", methods=["POST"])
+def admin_save_moon_forecast():
+    data = request.get_json(silent=True) or {}
+    try:
+        house, group = int(data.get("house")), int(data.get("group"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid house or group"}), 400
+    forecast_text = str(data.get("text") or "").replace("\r\n", "\n").strip()
+    if not forecast_text:
+        return jsonify({"error": "The text is empty; nothing was saved"}), 400
+    if len(forecast_text) > MOON_TEXT_MAX:
+        return jsonify({"error": f"The text is longer than {MOON_TEXT_MAX} characters"}), 400
+    engine = get_engine()
+    if engine is None:
+        return jsonify({"error": "ASTRO_DB_URL environment variable is not set."}), 500
+    # The text row is found through the forecast row of this house + group; created if it is missing
+    with engine.begin() as conn:
+        row = conn.execute(
+            text(
+                """
+                INSERT INTO tbl_moon_of_transit_daily_forecasts_texts (forecast_id, forecast_text)
+                SELECT f.forecast_id, :t
+                FROM tbl_moon_of_transit_daily_forecasts f
+                WHERE f.moon_location = :house AND f.forecast_group = :group
+                ON CONFLICT (forecast_id) DO UPDATE SET forecast_text = EXCLUDED.forecast_text
+                RETURNING forecast_id
+                """
+            ),
+            {"t": forecast_text, "house": house, "group": group},
+        ).fetchone()
+    if row is None:
+        return jsonify({"error": f"No forecast row for house {house}, group {group}"}), 404
+    return jsonify({"ok": True, "forecast_id": row.forecast_id, "text": forecast_text})
+
+
 if __name__ == "__main__":
     app.run(debug=True)

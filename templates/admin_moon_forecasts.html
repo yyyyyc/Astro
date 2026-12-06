@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Moon of Transit Forecasts — Admin</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: 'Segoe UI', sans-serif; background: #0f0f1e; color: #e0e0f0; margin: 0; padding: 1.5rem; }
+    h1 { color: #a78bfa; margin-top: 0; }
+    h2 { color: #a78bfa; font-size: 1.2rem; margin: 0 0 0.8rem; }
+    a { color: #7c6fcd; }
+    nav { margin-bottom: 1rem; font-size: 0.9rem; }
+    nav a { margin-right: 1rem; }
+    .sub { color: #a0a0c8; font-size: 0.85rem; }
+    .jump { position: sticky; top: 0; z-index: 5; background: #0f0f1e; padding: 0.6rem 0; margin-bottom: 1rem;
+            display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; border-bottom: 1px solid #2e2e5e; }
+    .jump a { text-decoration: none; background: #2e2e5e; color: #c4b5fd; border-radius: 4px; padding: 0.2rem 0.55rem; font-size: 0.85rem; }
+    .jump a.dirty { background: #f0b429; color: #0f0f1e; }
+    .jump .sub { margin-left: auto; }
+    section.house { margin-bottom: 2.2rem; scroll-margin-top: 3.5rem; }
+    .groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 1rem; }
+    .card { background: #16162e; border: 1px solid #2e2e5e; border-radius: 8px; padding: 1rem 1.2rem;
+            display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 1rem; }
+    .card.is-dirty { border-color: #f0b429; }
+    .card h3 { grid-column: 1 / -1; margin: 0; font-size: 1rem; color: #c4b5fd; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    .tag { font-size: 0.72rem; padding: 0.05rem 0.4rem; border-radius: 3px; background: #2e2e5e; color: #c4b5fd; font-weight: normal; }
+    .tag.warn { background: #5e4a1a; color: #f0b429; }
+    .media video { width: 100%; aspect-ratio: 1; background: #000; border-radius: 6px; display: block; }
+    .media .none { aspect-ratio: 1; display: grid; place-items: center; background: #0f0f1e; border: 1px dashed #3a3a6e; border-radius: 6px; color: #a0a0c8; font-size: 0.85rem; }
+    .media .files { font-size: 0.75rem; color: #a0a0c8; margin-top: 0.4rem; word-break: break-all; }
+    .editor { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+    textarea { width: 100%; min-height: 220px; flex: 1; resize: vertical; padding: 0.6rem 0.7rem; background: #0f0f1e; color: #e0e0f0;
+               border: 1px solid #3a3a6e; border-radius: 4px; font: 0.95rem/1.6 'Segoe UI', Arial, sans-serif; color-scheme: dark; }
+    textarea:focus { border-color: #a78bfa; outline: none; }
+    .bar { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    .bar .count { margin-left: auto; font-size: 0.75rem; color: #a0a0c8; }
+    button { background: #7c6fcd; color: #fff; border: 0; border-radius: 4px; padding: 0.45rem 0.9rem; cursor: pointer; font-size: 0.85rem; }
+    button.secondary { background: #2e2e5e; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    .status { font-size: 0.8rem; min-height: 1.1em; }
+    .status.ok { color: #4ade80; } .status.err { color: #f87171; } .status.dirty { color: #f0b429; }
+    @media (max-width: 640px) {
+      body { padding: 1rem; }
+      .groups { grid-template-columns: 1fr; }
+      .card { grid-template-columns: 1fr; }
+      .media { max-width: 320px; }
+    }
+  </style>
+</head>
+<body>
+  <nav><a href="{{ url_for('admin_subscribers') }}">Landing subscribers</a><a href="{{ url_for('admin_recipients') }}">Test recipients</a><a href="{{ url_for('admin_moon_forecasts') }}">Moon forecasts</a><a href="/lp/moon">Landing page</a></nav>
+  <h1>&#9790; Moon of Transit forecasts</h1>
+  <p class="sub">Every house + forecast group, with the video the landing page shows for it and the forecast text.
+    Edit a text and press <b>Save</b> to write it to the database (<code>tbl_moon_of_transit_daily_forecasts_texts</code>,
+    through the forecast row of that house + group). The change is live on the landing page and in the e-mails at once.</p>
+
+  <div class="jump" aria-label="Jump to house">
+    {% for house, _ in houses %}<a href="#house-{{ house }}" data-jump="{{ house }}">{{ house }}</a>{% endfor %}
+    <span class="sub" id="dirty-note"></span>
+  </div>
+
+  {% for house, groups in houses %}
+  <section class="house" id="house-{{ house }}">
+    <h2>House {{ house }} <span class="sub">({{ ordinals[house - 1] }} house from the Sun sign)</span></h2>
+    <div class="groups">
+      {% for g in groups %}
+      {% set v = g.videos %}
+      <article class="card" data-house="{{ g.house }}" data-group="{{ g.group }}">
+        <h3>Group {{ g.group }}
+          <span class="tag">forecast_id {{ g.forecast_id }}</span>
+          {% if v.version %}<span class="tag">video v{{ v.version }}</span>
+          {% elif v.square %}<span class="tag warn">demo video (no per-house file)</span>
+          {% else %}<span class="tag warn">no video</span>{% endif %}
+          {% if not g.text %}<span class="tag warn">no text</span>{% endif %}
+        </h3>
+        <div class="media">
+          {% if v.square %}
+          <video controls playsinline preload="none" src="{{ v.square }}"
+                 {% if v.version %}poster="{{ v.square[:-4] }}.jpg"{% endif %}
+                 aria-label="House {{ g.house }} group {{ g.group }} video"></video>
+          {% if v.version %}
+          <div class="files">
+            <a href="{{ v.square }}" target="_blank" rel="noopener">{{ v.square.rsplit('/', 1)[-1] }}</a><br>
+            <a href="{{ v.portrait }}" target="_blank" rel="noopener">{{ v.portrait.rsplit('/', 1)[-1] }}</a>
+          </div>
+          {% endif %}
+          {% else %}
+          <div class="none">No video</div>
+          {% endif %}
+        </div>
+        <div class="editor">
+          <label class="sub" for="t-{{ g.house }}-{{ g.group }}">Forecast text</label>
+          <textarea id="t-{{ g.house }}-{{ g.group }}" dir="rtl" lang="he" maxlength="{{ text_max }}" spellcheck="true">{{ g.text }}</textarea>
+          <div class="bar">
+            <button type="button" data-save disabled>Save</button>
+            <button type="button" class="secondary" data-revert disabled>Undo changes</button>
+            <span class="count" data-count></span>
+          </div>
+          <div class="status" data-status role="status" aria-live="polite"></div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+
+  <script>
+    (function () {
+      'use strict';
+      const cards = Array.from(document.querySelectorAll('article.card'));
+
+      function refreshDirtySummary() {
+        const dirty = cards.filter(c => c.classList.contains('is-dirty'));
+        document.querySelectorAll('[data-jump]').forEach(a => {
+          a.classList.toggle('dirty', dirty.some(c => c.dataset.house === a.dataset.jump));
+        });
+        document.getElementById('dirty-note').textContent =
+          dirty.length ? `${dirty.length} unsaved text${dirty.length > 1 ? 's' : ''}` : '';
+      }
+
+      cards.forEach(card => {
+        const ta = card.querySelector('textarea');
+        const save = card.querySelector('[data-save]');
+        const revert = card.querySelector('[data-revert]');
+        const status = card.querySelector('[data-status]');
+        const count = card.querySelector('[data-count]');
+        let saved = ta.value;
+
+        function setStatus(msg, cls) { status.textContent = msg; status.className = 'status ' + (cls || ''); }
+        function sync() {
+          const dirty = ta.value !== saved;
+          card.classList.toggle('is-dirty', dirty);
+          save.disabled = !dirty || !ta.value.trim();
+          revert.disabled = !dirty;
+          count.textContent = `${ta.value.length} characters`;
+          if (dirty) setStatus('Unsaved changes', 'dirty');
+          else if (status.classList.contains('dirty')) setStatus('');
+          refreshDirtySummary();
+        }
+
+        ta.addEventListener('input', sync);
+        ta.addEventListener('keydown', e => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (!save.disabled) save.click(); }
+        });
+        revert.addEventListener('click', () => { ta.value = saved; sync(); ta.focus(); });
+
+        save.addEventListener('click', async () => {
+          save.disabled = revert.disabled = true;
+          setStatus('Saving…');
+          let r, data;
+          try {
+            r = await fetch('{{ url_for("admin_save_moon_forecast") }}', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ house: card.dataset.house, group: card.dataset.group, text: ta.value }),
+            });
+            data = await r.json();
+          } catch (err) {
+            data = { error: 'Network error — not saved' };
+          }
+          if (r && r.ok && data.ok) {
+            saved = data.text;
+            if (ta.value.replace(/\r\n/g, '\n').trim() === saved) ta.value = saved;
+            sync();
+            card.querySelectorAll('.tag.warn').forEach(t => { if (t.textContent === 'no text') t.remove(); });
+            setStatus(`Saved ${new Date().toLocaleTimeString()}`, 'ok');
+          } else {
+            sync();
+            setStatus((data && data.error) || `Error ${r ? r.status : ''} — not saved`, 'err');
+          }
+        });
+
+        sync();
+      });
+
+      window.addEventListener('beforeunload', e => {
+        if (cards.some(c => c.classList.contains('is-dirty'))) { e.preventDefault(); e.returnValue = ''; }
+      });
+    })();
+  </script>
+</body>
+</html>

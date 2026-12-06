@@ -31,6 +31,7 @@ It answers four questions, plus a Hebrew landing page for ad campaigns:
 | Moon of Transit | Moon of Transit page | Which sign is the real Moon in right now, when does it move on, and what does that mean for me? | ✅ |
 | Moon of Transit (landing) | `/lp/moon` | Same as Moon of Transit, as a short guided funnel in Hebrew for visitors from ads (e.g. Facebook) | ✅ |
 | Landing subscribers admin | `/admin/subscribers` | View and edit landing page subscribers and their e-mail log | ✅ |
+| Moon forecasts admin | `/admin/moon-forecasts` | See the video and edit the text of every Moon of Transit house + group | ✅ |
 | Scheduled e-mails (test) | Render Cron Job + `/admin/recipients` | Sends the current Moon of Transit forecast by e-mail to test recipients on the days and times they chose | ✅ |
 | Forecast update e-mails | Render Cron Job + `/lp/moon/unsubscribe/…` | Sends a confirmation e-mail right after sign-up (double opt-in), then sends confirmed landing page subscribers their own forecast once per Moon sign; off until `LANDING_WELCOME` / `LANDING_UPDATES` are set | ✅ |
 
@@ -175,6 +176,24 @@ other). It shows `tbl_landing_emails` and `tbl_landing_email_log` (5.8).
 8. **Delete:** removes the subscriber; their log rows are kept, and an `admin_edit` row records the deletion.
 9. **E-mail log:** the latest 200 rows: time, subscriber, status, note, period key, Moon and Sun sign, house,
    group, subject, message ID, error.
+
+### 2.7 Moon of Transit forecasts admin (`/admin/moon-forecasts`) ✅
+
+An English page for the site owner, with the same login and protections as 2.5 (the admin pages link to each
+other). It lists every row of `tbl_moon_of_transit_daily_forecasts` (house 1–12 × forecast group), grouped by
+house, with jump links to each house.
+
+1. **Video:** the same video the landing page shows for that house + group (`moon_forecast_videos`, 5.6
+   video rules): the 1:1 file with its poster, and links to the 1:1 and 9:16 files. When there is no
+   per-house file, a demo video is shown and tagged "demo video"; "video v1" means the group uses version 1.
+2. **Text:** the forecast text from `tbl_moon_of_transit_daily_forecasts_texts`, in an editable Hebrew (right to
+   left) box. **Save** (or Ctrl+S) writes it at once, through the `forecast_id` of that house + group; if
+   the text row is missing it is created. Line breaks are kept; spaces at the start and end are removed.
+   An empty text is refused (so a text cannot be wiped by mistake); at most 20,000 characters.
+3. **Undo changes** brings back the last saved text. Unsaved cards are outlined, their house is marked in the
+   jump bar, and the browser warns before leaving the page.
+4. A saved text is used at once by the landing page, `/forecast/moon-transit` and the e-mails. Edits are not
+   logged and there is no history of earlier texts.
 
 ## 3. Required user inputs
 
@@ -588,6 +607,7 @@ audio files are not used.
 | Moon of Transit ‏(ירח בטרנזיט) | עמוד הירח בטרנזיט | באיזה מזל נמצא הירח האמיתי עכשיו, מתי יעבור הלאה, ומה המשמעות עבורי? | ✅ |
 | ירח בטרנזיט (עמוד נחיתה) | `/lp/moon` | כמו ירח בטרנזיט, כתהליך קצר ומודרך בעברית למבקרים שמגיעים ממודעות (למשל פייסבוק) | ✅ |
 | ניהול הנרשמים בעמוד הנחיתה | `/admin/subscribers` | צפייה ועריכה של הנרשמים בעמוד הנחיתה ושל יומן המיילים שלהם | ✅ |
+| ניהול תחזיות הירח | `/admin/moon-forecasts` | צפייה בסרטון ועריכת הטקסט של כל בית + קבוצה בירח בטרנזיט | ✅ |
 | מיילים מתוזמנים (בדיקה) | Render Cron Job + ‏`/admin/recipients` | שולח במייל את תחזית הירח בטרנזיט הנוכחית לנמעני בדיקה בימים ובשעות שבחרו | ✅ |
 | מיילי עדכון תחזית | Render Cron Job + ‏`/lp/moon/unsubscribe/…` | שולח מייל אישור מיד אחרי ההרשמה (אישור כפול), ואחר כך שולח לנרשמים שאישרו את התחזית האישית שלהם פעם אחת בכל מזל של הירח; כבוי עד שמגדירים `LANDING_WELCOME` / ‏`LANDING_UPDATES` | ✅ |
 
@@ -717,6 +737,23 @@ audio files are not used.
 8. **Delete:** מוחק את הנרשם; שורות היומן שלו נשמרות, ושורת `admin_edit` מתעדת את המחיקה.
 9. **יומן המיילים:** 200 השורות האחרונות: זמן, נרשם, סטטוס, הערה, מפתח תקופה, מזל הירח והשמש, בית, קבוצה, נושא,
    מזהה הודעה, שגיאה.
+
+### 2.7 ניהול תחזיות הירח בטרנזיט (`/admin/moon-forecasts`) ✅
+
+עמוד באנגלית לבעל האתר, עם אותה התחברות ואותן הגנות כמו ב-2.5 (עמודי הניהול מקשרים זה לזה). הוא מציג כל שורה
+של `tbl_moon_of_transit_daily_forecasts` (בית 1–12 × קבוצת תחזית), מקובצות לפי בית, עם קישורי קפיצה לכל בית.
+
+1. **סרטון:** אותו סרטון שעמוד הנחיתה מציג לאותו בית + קבוצה (`moon_forecast_videos`, לפי 5.6): קובץ
+   ה-1:1 עם תמונת הפוסטר, וקישורים לקובצי ה-1:1 וה-9:16. כשאין קובץ לבית, מוצג סרטון הדגמה עם התגית
+   "demo video"; "video v1" פירושו שהקבוצה משתמשת בגרסה 1.
+2. **טקסט:** טקסט התחזית מ-`tbl_moon_of_transit_daily_forecasts_texts`, בתיבה ניתנת לעריכה בעברית (מימין לשמאל).
+   **Save** (או Ctrl+S) שומר מיד, דרך ה-`forecast_id` של אותו בית + קבוצה; אם שורת הטקסט חסרה, היא נוצרת.
+   ירידות השורה נשמרות; רווחים בתחילת הטקסט ובסופו מוסרים. טקסט ריק נדחה (כדי שלא יימחק טקסט בטעות);
+   לכל היותר 20,000 תווים.
+3. **Undo changes** מחזיר את הטקסט השמור האחרון. כרטיסים עם שינויים שלא נשמרו מסומנים במסגרת, הבית שלהם מסומן
+   בשורת הקפיצה, והדפדפן מזהיר לפני יציאה מהעמוד.
+4. טקסט שנשמר משמש מיד את עמוד הנחיתה, את `/forecast/moon-transit` ואת המיילים. העריכות אינן נרשמות ביומן ואין
+   היסטוריה של טקסטים קודמים.
 
 ## 3. קלט נדרש מהמשתמש
 
