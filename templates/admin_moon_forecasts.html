@@ -42,7 +42,11 @@
     .status { font-size: 0.8rem; min-height: 1.1em; }
     .status.ok { color: #4ade80; } .status.err { color: #f87171; } .status.dirty { color: #f0b429; }
     .upload { margin-top: 0.6rem; display: flex; flex-direction: column; gap: 0.35rem; }
-    .upload button { width: 100%; }
+    .upload .row { display: flex; gap: 0.4rem; }
+    .upload .row button { flex: 1; }
+    .upload .row button[data-delete] { flex: 0 0 auto; }
+    button.danger { background: #5e1f2a; color: #fca5a5; }
+    .when { font-size: 0.75rem; color: #a0a0c8; }
     .progress { height: 6px; background: #2e2e5e; border-radius: 3px; overflow: hidden; }
     .progress > div { height: 100%; width: 0; background: #a78bfa; transition: width 0.3s; }
     .notice { background: #3a2e12; border: 1px solid #5e4a1a; color: #f0b429; border-radius: 6px; padding: 0.6rem 0.9rem; font-size: 0.85rem; margin-bottom: 1rem; }
@@ -63,7 +67,8 @@
   <p class="sub"><b>Upload square video</b> takes the raw 1:1 export, shrinks it (720&times;720, H.264) on the server,
     makes the poster frame and stores both in the Cloudflare R2 bucket as <code>house-HH-vG-square.mp4</code>
     (G = the group of the card). The landing page uses it within a minute. Group 1's video (v1) is also shown for
-    any group of that house that has no video of its own.</p>
+    any group of that house that has no video of its own. <b>Delete video</b> removes the card's own version
+    (square + portrait and their posters) from R2. Dates are Israel time.</p>
   {% if upload_problems %}
   <div class="notice">Video upload is off: {{ upload_problems | join('; ') }}.</div>
   {% endif %}
@@ -82,32 +87,21 @@
       <article class="card" data-house="{{ g.house }}" data-group="{{ g.group }}">
         <h3>Group {{ g.group }}
           <span class="tag">forecast_id {{ g.forecast_id }}</span>
-          {% if v.version %}<span class="tag">video v{{ v.version }}</span>
-          {% elif v.square %}<span class="tag warn">demo video (no per-house file)</span>
-          {% else %}<span class="tag warn">no video</span>{% endif %}
+          <span class="tag" data-vtag></span>
           {% if not g.text %}<span class="tag warn">no text</span>{% endif %}
         </h3>
-        <div class="media">
-          {% if v.square %}
-          <video controls playsinline preload="none" src="{{ v.square or v.portrait }}"
-                 {% if v.poster %}poster="{{ v.poster }}"{% endif %}
-                 aria-label="House {{ g.house }} group {{ g.group }} video"></video>
-          {% else %}
-          <div class="none">No video</div>
-          {% endif %}
-          <div class="files" data-files>
-            {% if v.version %}
-            {% for url in (v.square, v.portrait) if url %}
-            <a href="{{ url }}" target="_blank" rel="noopener">{{ url.rsplit('/', 1)[-1].split('?')[0] }}</a><br>
-            {% endfor %}
-            {% endif %}
-          </div>
+        <div class="media" data-video="{{ g.video | tojson | forceescape }}">
+          <div data-player></div>
+          <div class="files" data-files></div>
+          <div class="when" data-vwhen></div>
           <div class="upload">
             <input type="file" accept="video/*" data-file hidden>
-            <button type="button" class="secondary" data-upload
-                    data-target="house-{{ '%02d' % g.house }}-v{{ g.group }}-square.mp4"
-                    data-replace="{{ 'yes' if v.version == g.group else '' }}"
-                    {% if upload_problems %}disabled{% endif %}>Upload square video (v{{ g.group }})</button>
+            <div class="row">
+              <button type="button" class="secondary" data-upload
+                      {% if upload_problems %}disabled{% endif %}>Upload square video (v{{ g.group }})</button>
+              <button type="button" class="danger" data-delete hidden
+                      {% if upload_problems %}disabled{% endif %}>Delete video</button>
+            </div>
             <div class="progress" data-progress hidden><div></div></div>
             <div class="status" data-vstatus role="status" aria-live="polite"></div>
           </div>
@@ -120,6 +114,7 @@
             <button type="button" class="secondary" data-revert disabled>Undo changes</button>
             <span class="count" data-count></span>
           </div>
+          <div class="when" data-twhen>Text updated: {{ g.text_updated or 'not recorded' }}</div>
           <div class="status" data-status role="status" aria-live="polite"></div>
         </div>
       </article>
@@ -187,6 +182,7 @@
             if (ta.value.replace(/\r\n/g, '\n').trim() === saved) ta.value = saved;
             sync();
             card.querySelectorAll('.tag.warn').forEach(t => { if (t.textContent === 'no text') t.remove(); });
+            if (data.updated_label) card.querySelector('[data-twhen]').textContent = `Text updated: ${data.updated_label}`;
             setStatus(`Saved ${new Date().toLocaleTimeString()}`, 'ok');
           } else {
             sync();
@@ -223,7 +219,44 @@
         }
       }
 
+      // Draw a card's video area from the server's description of it (page load, after upload / delete)
+      function renderVideo(card, v) {
+        card._video = v;
+        const player = card.querySelector('[data-player]');
+        const src = v.square || v.portrait;
+        player.innerHTML = '';
+        if (src) {
+          const video = document.createElement('video');
+          video.controls = true; video.playsInline = true; video.preload = 'none'; video.src = src;
+          if (v.poster) video.poster = v.poster;
+          video.setAttribute('aria-label', `House ${card.dataset.house} group ${card.dataset.group} video`);
+          player.appendChild(video);
+        } else {
+          player.innerHTML = '<div class="none">No video</div>';
+        }
+        const files = card.querySelector('[data-files]');
+        files.innerHTML = '';
+        if (v.version) {
+          [v.square, v.portrait].filter(Boolean).forEach(url => {
+            const a = document.createElement('a');
+            a.href = url; a.target = '_blank'; a.rel = 'noopener';
+            a.textContent = url.split('/').pop().split('?')[0];
+            files.append(a, document.createElement('br'));
+          });
+        }
+        const tag = card.querySelector('[data-vtag]');
+        if (v.version) { tag.textContent = `video v${v.version}`; tag.className = 'tag'; }
+        else { tag.textContent = src ? 'demo video (no per-house file)' : 'no video'; tag.className = 'tag warn'; }
+        const when = card.querySelector('[data-vwhen]');
+        when.textContent = !v.version ? ''
+          : v.own ? `Video updated: ${v.updated_label || 'not recorded'}`
+          : `Shared v${v.version} video, updated: ${v.updated_label || 'not recorded'} (no v${card.dataset.group} of its own)`;
+        card.querySelector('[data-delete]').hidden = !v.own;
+      }
+
       cards.forEach(card => {
+        renderVideo(card, JSON.parse(card.querySelector('.media').dataset.video));
+        const del = card.querySelector('[data-delete]');
         const btn = card.querySelector('[data-upload]');
         const input = card.querySelector('[data-file]');
         const bar = card.querySelector('[data-progress]');
@@ -238,11 +271,11 @@
           input.value = '';
           if (!file) return;
           if (file.size > MAX_BYTES) { setStatus(`The file is larger than {{ max_upload_mb }} MB`, 'err'); return; }
-          const target = btn.dataset.target;
-          const what = btn.dataset.replace ? `Replace ${target} with "${file.name}"?` : `Upload "${file.name}" as ${target}?`;
+          const target = card._video.target;
+          const what = card._video.own ? `Replace ${target} with "${file.name}"?` : `Upload "${file.name}" as ${target}?`;
           if (!confirm(`${what}\nIt goes live on the landing page for house ${card.dataset.house}, group ${card.dataset.group}.`)) return;
 
-          btn.disabled = true;
+          btn.disabled = del.disabled = true;
           uploading++;
           const id = crypto.randomUUID().replace(/-/g, '');
           try {
@@ -270,33 +303,37 @@
             }
             if (job.state === 'error') throw new Error(job.error || 'Processing failed');
 
-            // Show the new video on this card
-            const media = card.querySelector('.media');
-            let video = media.querySelector('video');
-            if (!video) {
-              video = document.createElement('video');
-              video.controls = true; video.playsInline = true; video.preload = 'none';
-              media.querySelector('.none').replaceWith(video);
-            }
-            video.src = job.url;
-            if (job.poster) video.poster = job.poster;
-            const files = card.querySelector('[data-files]');
-            files.innerHTML = '';
-            const a = document.createElement('a');
-            a.href = job.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = job.file;
-            files.appendChild(a);
-            card.querySelectorAll('h3 .tag').forEach(t => {
-              if (/^video v|demo video|^no video/.test(t.textContent)) { t.textContent = `video v${job.version}`; t.className = 'tag'; }
-            });
-            btn.dataset.replace = 'yes';
+            renderVideo(card, job.video);
             setBar(null);
             setStatus(`Done: ${job.file}, ${job.size_mb} MB (${new Date().toLocaleTimeString()})`, 'ok');
           } catch (err) {
             setBar(null);
             setStatus(`Not uploaded: ${err.message}`, 'err');
           } finally {
-            btn.disabled = false;
+            btn.disabled = del.disabled = false;
             uploading--;
+          }
+        });
+
+        del.addEventListener('click', async () => {
+          const v = card._video, h = card.dataset.house, g = card.dataset.group;
+          const effect = g === '1'
+            ? `Every group of house ${h} without a video of its own then shows a demo video.`
+            : `House ${h} group ${g} then shows the v1 video (or a demo video if there is none).`;
+          if (!confirm(`Delete the v${g} video of house ${h} (square + portrait and posters) from R2?\n${effect}\nThis cannot be undone.`)) return;
+          btn.disabled = del.disabled = true;
+          setStatus('Deleting…');
+          try {
+            const data = await postJSON('{{ url_for("admin_moon_video_delete") }}', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ house: h, group: g }),
+            });
+            renderVideo(card, data.video);
+            setStatus(`Deleted ${data.deleted.join(', ')}` + (g === '1' ? ' — reload to refresh the other cards of this house' : ''), 'ok');
+          } catch (err) {
+            setStatus(`Not deleted: ${err.message}`, 'err');
+          } finally {
+            btn.disabled = del.disabled = false;
           }
         });
       });

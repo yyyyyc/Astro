@@ -1242,17 +1242,18 @@ def moon_forecast_videos(house, group):
                 return f"{base}/{name}?v={listed[name]}" if name in listed else None
 
             return {"version": version, **{shape: url(f"{stem}.mp4") for shape, stem in stems.items()},
-                    "poster": url(f"{stems['square']}.jpg") or url(f"{stems['portrait']}.jpg")}
+                    "poster": url(f"{stems['square']}.jpg") or url(f"{stems['portrait']}.jpg"),
+                    "updated": listed.get(f"{stems['square']}.mp4") or listed.get(f"{stems['portrait']}.mp4")}
         return moon_demo_video()
 
     version = group if group in moon_video_versions() else 1
     stems = {shape: moon_video.video_stem(house, version, shape) for shape in MOON_VIDEO_SHAPES}
     if base:
         return {"version": version, **{shape: f"{base}/{stem}.mp4" for shape, stem in stems.items()},
-                "poster": f"{base}/{stems['square']}.jpg"}
+                "poster": f"{base}/{stems['square']}.jpg", "updated": None}
     if all(os.path.isfile(os.path.join(MOON_VIDEO_LOCAL_DIR, f"{stem}.mp4")) for stem in stems.values()):
         return {"version": version, **{shape: f"/media/videos/moon/{stem}.mp4" for shape, stem in stems.items()},
-                "poster": f"/media/videos/moon/{stems['square']}.jpg"}
+                "poster": f"/media/videos/moon/{stems['square']}.jpg", "updated": None}
     return moon_demo_video()
 
 
@@ -1261,7 +1262,7 @@ def moon_demo_video():
     demos = glob.glob(LANDING_FORECAST_VIDEO_GLOB)
     demo = os.path.relpath(random.choice(demos), MEDIA_DIR).replace(os.sep, "/") if demos else None
     url = f"/media/{demo}" if demo else None
-    return {"version": None, "square": url, "portrait": url, "poster": None}
+    return {"version": None, "square": url, "portrait": url, "poster": None, "updated": None}
 
 
 @app.route("/signs")
@@ -1726,6 +1727,40 @@ def admin_delete_subscriber(sid):
 
 # ── Admin: Moon of Transit forecasts (video + editable text per house + group) ─
 MOON_TEXT_MAX = 20000
+ADMIN_TZ = pytz.timezone("Asia/Jerusalem")
+_texts_have_updated_at = False
+
+
+def moon_texts_have_updated_at(conn):
+    """True once docs/sql/2026-12-22_moon_texts_updated_at.sql has been run (checked until it has)."""
+    global _texts_have_updated_at
+    if not _texts_have_updated_at:
+        _texts_have_updated_at = conn.execute(
+            text(
+                """
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'tbl_moon_of_transit_daily_forecasts_texts'
+                  AND column_name = 'updated_at'
+                """
+            )
+        ).first() is not None
+    return _texts_have_updated_at
+
+
+def admin_time_label(value):
+    """'22/12/2026 10:19' in Israel time, from a datetime or unix time; None when unknown."""
+    if value is None:
+        return None
+    if not isinstance(value, datetime):
+        value = datetime.fromtimestamp(value, pytz.utc)
+    return value.astimezone(ADMIN_TZ).strftime("%d/%m/%Y %H:%M")
+
+
+def admin_video_info(house, group):
+    """What a card on /admin/moon-forecasts shows for its video (also sent back after an upload or delete)."""
+    v = moon_forecast_videos(house, group)
+    return {**v, "own": v["version"] == group, "updated_label": admin_time_label(v.get("updated")),
+            "target": f"{moon_video.video_stem(house, group, 'square')}.mp4"}
 
 
 @app.route("/admin/moon-forecasts")
@@ -1734,10 +1769,12 @@ def admin_moon_forecasts():
     if engine is None:
         return "ASTRO_DB_URL environment variable is not set.", 500
     with engine.connect() as conn:
+        updated_col = "t.updated_at" if moon_texts_have_updated_at(conn) else "NULL"
         rows = conn.execute(
             text(
-                """
-                SELECT f.moon_location, f.forecast_group, f.forecast_id, t.forecast_text
+                f"""
+                SELECT f.moon_location, f.forecast_group, f.forecast_id, t.forecast_text,
+                       {updated_col} AS text_updated_at
                 FROM tbl_moon_of_transit_daily_forecasts f
                 LEFT JOIN tbl_moon_of_transit_daily_forecasts_texts t ON t.forecast_id = f.forecast_id
                 ORDER BY f.moon_location, f.forecast_group
@@ -1752,8 +1789,9 @@ def admin_moon_forecasts():
                 "group": r.forecast_group,
                 "forecast_id": r.forecast_id,
                 "text": r.forecast_text or "",
+                "text_updated": admin_time_label(r.text_updated_at),
                 # The same video the landing page shows for this house + group
-                "videos": moon_forecast_videos(r.moon_location, r.forecast_group),
+                "video": admin_video_info(r.moon_location, r.forecast_group),
             }
         )
     return render_template(
@@ -1784,22 +1822,30 @@ def admin_save_moon_forecast():
         return jsonify({"error": "ASTRO_DB_URL environment variable is not set."}), 500
     # The text row is found through the forecast row of this house + group; created if it is missing
     with engine.begin() as conn:
-        row = conn.execute(
-            text(
+        if moon_texts_have_updated_at(conn):
+            sql = """
+                INSERT INTO tbl_moon_of_transit_daily_forecasts_texts (forecast_id, forecast_text, updated_at)
+                SELECT f.forecast_id, :t, now()
+                FROM tbl_moon_of_transit_daily_forecasts f
+                WHERE f.moon_location = :house AND f.forecast_group = :group
+                ON CONFLICT (forecast_id) DO UPDATE
+                  SET forecast_text = EXCLUDED.forecast_text, updated_at = EXCLUDED.updated_at
+                RETURNING forecast_id, updated_at
                 """
+        else:
+            sql = """
                 INSERT INTO tbl_moon_of_transit_daily_forecasts_texts (forecast_id, forecast_text)
                 SELECT f.forecast_id, :t
                 FROM tbl_moon_of_transit_daily_forecasts f
                 WHERE f.moon_location = :house AND f.forecast_group = :group
                 ON CONFLICT (forecast_id) DO UPDATE SET forecast_text = EXCLUDED.forecast_text
-                RETURNING forecast_id
+                RETURNING forecast_id, NULL AS updated_at
                 """
-            ),
-            {"t": forecast_text, "house": house, "group": group},
-        ).fetchone()
+        row = conn.execute(text(sql), {"t": forecast_text, "house": house, "group": group}).fetchone()
     if row is None:
         return jsonify({"error": f"No forecast row for house {house}, group {group}"}), 404
-    return jsonify({"ok": True, "forecast_id": row.forecast_id, "text": forecast_text})
+    return jsonify({"ok": True, "forecast_id": row.forecast_id, "text": forecast_text,
+                    "updated_label": admin_time_label(row.updated_at)})
 
 
 # ── Admin: upload a forecast video (square) → compress → Cloudflare R2 ────────
@@ -1885,10 +1931,9 @@ def run_video_job(upload_id, house, group):
         moon_video.upload(out_jpg, f"{stem}.jpg", "image/jpeg")
         moon_video.upload(out_mp4, f"{stem}.mp4", "video/mp4")
         moon_video.list_videos(force=True)
-        videos = moon_forecast_videos(house, group)
         write_video_job(upload_id, state="done", file=f"{stem}.mp4",
                         size_mb=round(os.path.getsize(out_mp4) / 1_048_576, 1),
-                        url=videos["square"], poster=videos["poster"], version=videos["version"])
+                        video=admin_video_info(house, group))
     except Exception as exc:
         app.logger.exception("Video job %s failed", upload_id)
         write_video_job(upload_id, state="error", error=str(exc)[:500])
@@ -1958,6 +2003,38 @@ def admin_moon_video_finish():
                     file_name=str(data.get("file_name") or "")[:200], progress=0)
     threading.Thread(target=run_video_job, args=(upload_id, house, group), daemon=True).start()
     return jsonify({"ok": True, "upload_id": upload_id})
+
+
+@app.route("/admin/moon-forecasts/video/delete", methods=["POST"])
+def admin_moon_video_delete():
+    """Delete a card's own video version from R2: square + portrait .mp4 and their .jpg posters."""
+    data = request.get_json(silent=True) or {}
+    try:
+        house, group = int(data.get("house")), int(data.get("group"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid house or group"}), 400
+    if not (1 <= house <= 12 and 1 <= group <= 10):
+        return jsonify({"error": "Invalid house or group"}), 400
+    problems = [p for p in moon_upload_problems() if not p.startswith("ffmpeg")]
+    if problems:
+        return jsonify({"error": "R2 is not configured: " + "; ".join(problems)}), 503
+    for status_file in glob.glob(os.path.join(VIDEO_JOB_DIR, "*.json")):
+        job = read_video_job(os.path.basename(status_file)[:-5])
+        if job and video_job_is_active(job) and (job.get("house"), job.get("group")) == (house, group):
+            return jsonify({"error": "A video for this card is being uploaded; wait until it is done"}), 409
+    listed = moon_video.list_videos(force=True) or {}
+    names = [f"{moon_video.video_stem(house, group, shape)}.{ext}"
+             for shape in MOON_VIDEO_SHAPES for ext in ("mp4", "jpg")]
+    present = [n for n in names if n in listed]
+    if not present:
+        return jsonify({"error": f"House {house} has no version {group} video to delete"}), 404
+    try:
+        moon_video.delete(present)
+    except Exception as exc:
+        app.logger.exception("Video delete failed")
+        return jsonify({"error": f"Delete failed: {exc}"}), 502
+    moon_video.list_videos(force=True)
+    return jsonify({"ok": True, "deleted": present, "video": admin_video_info(house, group)})
 
 
 @app.route("/admin/moon-forecasts/video/status/<upload_id>")

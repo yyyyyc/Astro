@@ -210,6 +210,18 @@ house, with jump links to each house.
      the job; leftovers older than a day are swept.
    - The upload button is off, with the reason shown, when an `R2_*` setting, `MOON_VIDEO_BASE_URL` or ffmpeg
      is missing. Uploads are not logged; the replaced file is not kept.
+6. **Delete video** ✅ appears only on a card that has a video of its own version (version = group). After a
+   confirmation, `POST /admin/moon-forecasts/video/delete` removes all files of that house + version from R2:
+   square and portrait `.mp4` and their `.jpg` posters. The card then shows what the landing page now shows:
+   the v1 video, or a demo video when v1 itself was deleted (deleting v1 affects every group of that house
+   that has no video of its own). Refused while a video for that card is being uploaded. Not logged; cannot
+   be undone.
+7. **Last updated labels** ✅ (Israel time, dd/mm/yyyy hh:mm):
+   - **Video:** the upload time of the file in R2 (its last-modified time). A card that shows another
+     version's video says so ("Shared v1 video, updated: …").
+   - **Text:** `updated_at` of `tbl_moon_of_transit_daily_forecasts_texts`, set to `now()` by **Save**. Texts
+     last saved before this column was added (2026-12-22) show "not recorded". Before the column exists the
+     page works without text dates.
 
 ## 3. Required user inputs
 
@@ -791,6 +803,17 @@ audio files are not used.
      הפעלה מחדש של השרת) מדווחת כעצרה. הקבצים הזמניים נמחקים בסוף העבודה; שאריות בנות יותר מיום נמחקות.
    - כפתור ההעלאה כבוי, עם הסיבה, כשחסרה הגדרת `R2_*`, ‏`MOON_VIDEO_BASE_URL` או ffmpeg. ההעלאות אינן נרשמות
      ביומן; הקובץ שהוחלף אינו נשמר.
+6. **Delete video** ✅ מופיע רק בכרטיס שיש לו סרטון בגרסה שלו (גרסה = קבוצה). אחרי אישור,
+   `POST /admin/moon-forecasts/video/delete` מוחק מ-R2 את כל הקבצים של אותו בית + גרסה: קובצי `.mp4` הריבועי
+   והאנכי ותמונות הפוסטר `.jpg` שלהם. הכרטיס מציג אז את מה שעמוד הנחיתה מציג כעת: סרטון v1, או סרטון דוגמה אם
+   נמחק v1 עצמו (מחיקת v1 משפיעה על כל קבוצה של אותו בית שאין לה סרטון משלה). נדחה בזמן שסרטון לאותו כרטיס
+   בהעלאה. לא נרשם ביומן; אי אפשר לבטל.
+7. **תוויות "עודכן לאחרונה"** ✅ (שעון ישראל, dd/mm/yyyy hh:mm):
+   - **סרטון:** זמן ההעלאה של הקובץ ב-R2 (זמן השינוי האחרון שלו). כרטיס שמציג סרטון של גרסה אחרת מציין
+     זאת ("Shared v1 video, updated: …").
+   - **טקסט:** `updated_at` בטבלה `tbl_moon_of_transit_daily_forecasts_texts`, שמקבל `now()` בלחיצה על **Save**.
+     טקסטים שנשמרו לאחרונה לפני הוספת העמודה (22/12/2026) מוצגים כ-"not recorded". לפני שהעמודה קיימת העמוד
+     עובד בלי תאריכי טקסט.
 
 ## 3. קלט נדרש מהמשתמש
 

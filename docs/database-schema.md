@@ -44,8 +44,10 @@ public.tbl_moon_of_transit_daily_forecasts
   forecast_id    integer NOT NULL UNIQUE
 
 public.tbl_moon_of_transit_daily_forecasts_texts
-  forecast_id   integer  NOT NULL PRIMARY KEY
-  forecast_text text     NULL
+  forecast_id   integer     NOT NULL PRIMARY KEY
+  forecast_text text        NULL
+  updated_at    timestamptz NULL   -- last save from /admin/moon-forecasts; NULL = saved before 2026-12-22
+                                   -- (docs/sql/2026-12-22_moon_texts_updated_at.sql)
 
 public.tbl_landing_emails
   -- E-mail addresses entered on the landing page (/lp/moon). One row per address, lower case.

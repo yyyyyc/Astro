@@ -151,6 +151,15 @@ def upload(path, name, content_type):
                       ExtraArgs={"ContentType": content_type, "CacheControl": CACHE_CONTROL})
 
 
+def delete(names):
+    """Delete files from the bucket (names without the prefix); raises if any could not be deleted."""
+    cfg = r2_config()
+    result = _r2().delete_objects(
+        Bucket=cfg["R2_BUCKET"], Delete={"Objects": [{"Key": cfg["prefix"] + n} for n in names], "Quiet": True})
+    if result.get("Errors"):
+        raise RuntimeError("; ".join(f"{e.get('Key')}: {e.get('Message')}" for e in result["Errors"]))
+
+
 _listing = {"at": 0.0, "files": None}
 _listing_lock = threading.Lock()
 
