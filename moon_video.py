@@ -1,0 +1,179 @@
+"""Moon of Transit forecast videos: compression (ffmpeg) and storage in a Cloudflare R2 bucket.
+
+Used by app.py (upload from /admin/moon-forecasts) and by prepare_moon_videos.py (local batch), so both
+shrink a video the same way.
+
+File names in the bucket: house-01-v1-square.mp4 + house-01-v1-square.jpg (poster), ... (version = forecast group).
+
+Environment (R2 → Manage R2 API Tokens → token with Object Read & Write on the bucket):
+    R2_ACCOUNT_ID         Cloudflare account id (the S3 endpoint is https://<id>.r2.cloudflarestorage.com)
+    R2_ACCESS_KEY_ID      access key of the R2 API token
+    R2_SECRET_ACCESS_KEY  secret of the R2 API token
+    R2_BUCKET             bucket name
+    R2_VIDEO_PREFIX       optional folder inside the bucket (e.g. "moon"); empty = bucket root.
+                          MOON_VIDEO_BASE_URL must point at the same place.
+    MOON_VIDEO_FFMPEG_THREADS  encoder threads on the server (default 2; keeps memory low on a small instance)
+"""
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+
+# Long side 720 px: sharp on phones, small files. CRF 28 ≈ 3–8 MB for a 1–2 minute video.
+SCALE = {"square": (720, 720), "portrait": (720, 1280)}
+CRF = 28
+PRESET = "slow"
+CACHE_CONTROL = "public, max-age=86400"  # URLs carry ?v=<upload time>, so a replaced video is never served stale
+LIST_TTL = 60  # seconds the bucket listing is cached in each worker
+
+
+def video_stem(house, version, shape="square"):
+    return f"house-{int(house):02d}-v{int(version)}-{shape}"
+
+
+# ── ffmpeg ────────────────────────────────────────────────────────────────────
+def find_ffmpeg():
+    """ffmpeg on PATH, else the binary bundled with the imageio-ffmpeg package; None if neither."""
+    exe = shutil.which("ffmpeg")
+    if exe:
+        return exe
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
+
+def _run(cmd):
+    """Run ffmpeg; on failure raise RuntimeError with the end of its error output."""
+    with tempfile.TemporaryFile() as err:
+        result = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=err)
+        if result.returncode != 0:
+            err.seek(0)
+            tail = err.read().decode("utf-8", "replace").strip().splitlines()[-3:]
+            raise RuntimeError("ffmpeg failed: " + " | ".join(tail))
+
+
+def probe_duration(ffmpeg, src):
+    """Length of a media file in seconds, read from ffmpeg's header output; None if unknown."""
+    result = subprocess.run([ffmpeg, "-hide_banner", "-i", str(src)], capture_output=True)
+    m = re.search(rb"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", result.stderr)
+    if not m:
+        return None
+    h, mnt, s = m.groups()
+    return int(h) * 3600 + int(mnt) * 60 + float(s)
+
+
+def compress(ffmpeg, src, dst, shape="square", on_progress=None, threads=None):
+    """Shrink a video to 720 px (padded to the shape), H.264 CRF 28, AAC 96k, fast start.
+    on_progress(fraction 0..1) is called while encoding when the length of the input is known."""
+    w, h = SCALE[shape]
+    cmd = [ffmpeg, "-y", "-hide_banner", "-nostats", "-i", str(src),
+           "-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",
+           "-c:v", "libx264", "-preset", PRESET, "-crf", str(CRF), "-pix_fmt", "yuv420p",
+           "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]
+    if threads:
+        cmd += ["-threads", str(threads)]
+    if on_progress is None:
+        _run(cmd + [str(dst)])
+        return
+    duration = probe_duration(ffmpeg, src)
+    with tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(cmd + ["-progress", "pipe:1", str(dst)],
+                                stdout=subprocess.PIPE, stderr=err)
+        for line in proc.stdout:
+            m = re.match(rb"out_time_us=(\d+)", line)
+            if m and duration:
+                on_progress(min(1.0, int(m.group(1)) / 1e6 / duration))
+        if proc.wait() != 0:
+            err.seek(0)
+            tail = err.read().decode("utf-8", "replace").strip().splitlines()[-3:]
+            raise RuntimeError("ffmpeg failed: " + " | ".join(tail))
+
+
+def make_poster(ffmpeg, video, jpg):
+    """Poster frame (.jpg) from second 1 of the video (the first frame for a shorter video)."""
+    try:
+        _run([ffmpeg, "-y", "-hide_banner", "-ss", "1", "-i", str(video), "-frames:v", "1", "-q:v", "4", str(jpg)])
+    except RuntimeError:
+        _run([ffmpeg, "-y", "-hide_banner", "-i", str(video), "-frames:v", "1", "-q:v", "4", str(jpg)])
+    if not os.path.isfile(jpg) or os.path.getsize(jpg) == 0:
+        raise RuntimeError("ffmpeg made no poster frame")
+
+
+# ── Cloudflare R2 (S3 API) ────────────────────────────────────────────────────
+_client = None
+_client_lock = threading.Lock()
+
+
+def r2_config():
+    """R2 settings from the environment, or None when any required one is missing."""
+    keys = ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")
+    cfg = {k: os.environ.get(k, "").strip() for k in keys}
+    if not all(cfg.values()):
+        return None
+    prefix = os.environ.get("R2_VIDEO_PREFIX", "").strip().strip("/")
+    cfg["prefix"] = f"{prefix}/" if prefix else ""
+    return cfg
+
+
+def r2_missing_settings():
+    return [k for k in ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")
+            if not os.environ.get(k, "").strip()]
+
+
+def _r2():
+    global _client
+    with _client_lock:
+        if _client is None:
+            import boto3
+            from botocore.config import Config
+            cfg = r2_config()
+            _client = boto3.client(
+                "s3",
+                endpoint_url=f"https://{cfg['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com",
+                aws_access_key_id=cfg["R2_ACCESS_KEY_ID"],
+                aws_secret_access_key=cfg["R2_SECRET_ACCESS_KEY"],
+                region_name="auto",
+                config=Config(signature_version="s3v4", connect_timeout=3, read_timeout=20,
+                              retries={"max_attempts": 2}),
+            )
+        return _client
+
+
+def upload(path, name, content_type):
+    """Upload a local file to the bucket as <prefix><name> (overwrites)."""
+    cfg = r2_config()
+    _r2().upload_file(str(path), cfg["R2_BUCKET"], cfg["prefix"] + name,
+                      ExtraArgs={"ContentType": content_type, "CacheControl": CACHE_CONTROL})
+
+
+_listing = {"at": 0.0, "files": None}
+_listing_lock = threading.Lock()
+
+
+def list_videos(force=False):
+    """{file name: last-modified unix time} of the house-* files in the bucket, cached LIST_TTL seconds.
+    None when R2 is not configured or the bucket cannot be read (the caller falls back to fixed names)."""
+    if r2_config() is None:
+        return None
+    with _listing_lock:
+        if not force and time.time() - _listing["at"] < LIST_TTL:
+            return _listing["files"]
+        cfg = r2_config()
+        try:
+            files = {}
+            pages = _r2().get_paginator("list_objects_v2").paginate(
+                Bucket=cfg["R2_BUCKET"], Prefix=cfg["prefix"] + "house-")
+            for page in pages:
+                for obj in page.get("Contents", []):
+                    files[obj["Key"][len(cfg["prefix"]):]] = int(obj["LastModified"].timestamp())
+            # An empty listing most likely means a wrong bucket or prefix: do not hide every video because of it
+            _listing["files"] = files or None
+        except Exception as exc:
+            print(f"R2 listing failed: {exc}")  # the last good listing (if any) is kept
+        _listing["at"] = time.time()  # also after a failure, so a broken bucket is not asked on every request
+        return _listing["files"]

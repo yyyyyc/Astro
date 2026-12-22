@@ -603,8 +603,8 @@
         $('result-video-note').hidden = Boolean(videoUrl);
 
         if (videoUrl) {
-          // Per-house videos have a .jpg poster next to them (prepare_moon_videos.py); demo videos do not
-          if (data.video_version) forecastVideo.poster = videoUrl.replace(/\.mp4$/, '.jpg');
+          // Per-house videos have a .jpg poster next to them (moon_video.py); demo videos do not
+          if (data.video_poster_url) forecastVideo.poster = data.video_poster_url;
           else forecastVideo.removeAttribute('poster');
           forecastVideo.src = videoUrl;
           forecastVideo.muted = false;

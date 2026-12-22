@@ -1,6 +1,8 @@
 from flask import Flask, render_template, request, jsonify, send_from_directory, Response, redirect, url_for
 import hmac
 import threading
+import tempfile
+import time
 from urllib.parse import urlparse
 import ephem
 import math
@@ -15,6 +17,7 @@ import json
 import random
 from sqlalchemy import create_engine, text
 from dotenv import load_dotenv
+import moon_video
 
 load_dotenv(override=True)
 
@@ -792,8 +795,10 @@ MEDIA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "media")
 LANDING_INTRO_VIDEO = "videos/Intro_for_secondary_moon.mp4"
 # Forecast videos: one per house + version (version = forecast group), in two shapes. File names:
 #   house-01-v1-square.mp4 (1:1, wide screens)   house-01-v1-portrait.mp4 (9:16, phones)
-# MOON_VIDEO_BASE_URL = where they live (e.g. a public Supabase Storage bucket URL); unset → media/videos/moon.
-# MOON_VIDEO_VERSIONS = versions that exist (default "1"); a group whose version is missing gets version 1.
+# MOON_VIDEO_BASE_URL = where they live (public URL of the Cloudflare R2 bucket/folder); unset → media/videos/moon.
+# With the R2_* settings (moon_video.py) the bucket is listed to see which file each house + group has, and
+# videos can be uploaded from /admin/moon-forecasts. Without them, MOON_VIDEO_VERSIONS = versions that exist
+# (default "1"); a group whose version is missing gets version 1.
 MOON_VIDEO_LOCAL_DIR = os.path.join(MEDIA_DIR, "videos", "moon")
 MOON_VIDEO_SHAPES = ("square", "portrait")
 # Placeholder forecast videos while no per-house video is available
@@ -1210,6 +1215,7 @@ def landing_forecast_payload(sun_sign, tz):
         "video_version": videos["version"],
         "video_square_url": videos["square"],
         "video_portrait_url": videos["portrait"],
+        "video_poster_url": videos["poster"],
     }
 
 
@@ -1220,19 +1226,42 @@ def moon_video_versions():
 
 
 def moon_forecast_videos(house, group):
-    """URLs of the forecast video for a house + group in both shapes. Version = group when that version
-    exists, else 1. Without a base URL and without the local files, a random demo video is used for both."""
-    version = group if group in moon_video_versions() else 1
-    names = {shape: f"house-{house:02d}-v{version}-{shape}.mp4" for shape in MOON_VIDEO_SHAPES}
+    """URLs of the forecast video for a house + group: square, portrait and the .jpg poster (None when that
+    file is missing). Version = group when that version exists, else 1. With R2 configured, the bucket listing
+    decides per house, and each URL carries ?v=<upload time> so a replaced video is not served from a cache.
+    Without a base URL and without the local files, a random demo video is used for both shapes."""
     base = os.environ.get("MOON_VIDEO_BASE_URL", "").strip().rstrip("/")
+    listed = moon_video.list_videos() if base else None
+    if listed is not None:
+        for version in dict.fromkeys((group, 1)):
+            stems = {shape: moon_video.video_stem(house, version, shape) for shape in MOON_VIDEO_SHAPES}
+            if not any(f"{stem}.mp4" in listed for stem in stems.values()):
+                continue
+
+            def url(name):
+                return f"{base}/{name}?v={listed[name]}" if name in listed else None
+
+            return {"version": version, **{shape: url(f"{stem}.mp4") for shape, stem in stems.items()},
+                    "poster": url(f"{stems['square']}.jpg") or url(f"{stems['portrait']}.jpg")}
+        return moon_demo_video()
+
+    version = group if group in moon_video_versions() else 1
+    stems = {shape: moon_video.video_stem(house, version, shape) for shape in MOON_VIDEO_SHAPES}
     if base:
-        return {"version": version, **{shape: f"{base}/{name}" for shape, name in names.items()}}
-    if all(os.path.isfile(os.path.join(MOON_VIDEO_LOCAL_DIR, n)) for n in names.values()):
-        return {"version": version, **{shape: f"/media/videos/moon/{name}" for shape, name in names.items()}}
+        return {"version": version, **{shape: f"{base}/{stem}.mp4" for shape, stem in stems.items()},
+                "poster": f"{base}/{stems['square']}.jpg"}
+    if all(os.path.isfile(os.path.join(MOON_VIDEO_LOCAL_DIR, f"{stem}.mp4")) for stem in stems.values()):
+        return {"version": version, **{shape: f"/media/videos/moon/{stem}.mp4" for shape, stem in stems.items()},
+                "poster": f"/media/videos/moon/{stems['square']}.jpg"}
+    return moon_demo_video()
+
+
+def moon_demo_video():
+    """A random demo video for both shapes, no poster (no per-house video available)."""
     demos = glob.glob(LANDING_FORECAST_VIDEO_GLOB)
     demo = os.path.relpath(random.choice(demos), MEDIA_DIR).replace(os.sep, "/") if demos else None
     url = f"/media/{demo}" if demo else None
-    return {"version": None, "square": url, "portrait": url}
+    return {"version": None, "square": url, "portrait": url, "poster": None}
 
 
 @app.route("/signs")
@@ -1732,6 +1761,9 @@ def admin_moon_forecasts():
         houses=sorted(houses.items()),
         ordinals=HOUSE_ORDINALS,
         text_max=MOON_TEXT_MAX,
+        upload_problems=moon_upload_problems(),
+        chunk_size=VIDEO_CHUNK_SIZE,
+        max_upload_mb=VIDEO_MAX_UPLOAD // 1_048_576,
     )
 
 
@@ -1768,6 +1800,176 @@ def admin_save_moon_forecast():
     if row is None:
         return jsonify({"error": f"No forecast row for house {house}, group {group}"}), 404
     return jsonify({"ok": True, "forecast_id": row.forecast_id, "text": forecast_text})
+
+
+# ── Admin: upload a forecast video (square) → compress → Cloudflare R2 ────────
+# The browser sends the raw file in small chunks (each request is short: no proxy size limit, no worker
+# timeout), the server joins them in a temp folder shared by all workers on the instance, then one
+# background thread compresses it (moon_video.compress, same as prepare_moon_videos.py), makes the poster
+# and uploads both to R2 as house-HH-vG-square.mp4/.jpg (version = group). Progress is kept in a status
+# file next to the upload, so any worker can answer the page's polling.
+VIDEO_JOB_DIR = os.path.join(tempfile.gettempdir(), "astro-moon-video")
+VIDEO_CHUNK_SIZE = 4 * 1_048_576
+VIDEO_MAX_UPLOAD = 2 * 1024 * 1_048_576
+VIDEO_JOB_STALE = 20 * 60  # an active job with no news for this long is reported as stopped
+VIDEO_ACTIVE_STATES = ("queued", "compressing", "uploading")
+UPLOAD_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def moon_upload_problems():
+    """Why uploading is not possible here (missing settings / ffmpeg); empty when it is."""
+    problems = [f"{k} is not set" for k in moon_video.r2_missing_settings()]
+    if not os.environ.get("MOON_VIDEO_BASE_URL", "").strip():
+        problems.append("MOON_VIDEO_BASE_URL is not set")
+    if moon_video.find_ffmpeg() is None:
+        problems.append("ffmpeg is not available (pip install imageio-ffmpeg)")
+    return problems
+
+
+def video_job_path(upload_id, ext):
+    return os.path.join(VIDEO_JOB_DIR, f"{upload_id}.{ext}")
+
+
+def read_video_job(upload_id):
+    try:
+        with open(video_job_path(upload_id, "json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def write_video_job(upload_id, **fields):
+    job = read_video_job(upload_id) or {}
+    job.update(fields, updated=time.time())
+    tmp = video_job_path(upload_id, "json.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(job, f)
+    os.replace(tmp, video_job_path(upload_id, "json"))  # readers never see a half-written file
+    return job
+
+
+def video_job_is_active(job):
+    return job.get("state") in VIDEO_ACTIVE_STATES and time.time() - job.get("updated", 0) < VIDEO_JOB_STALE
+
+
+def sweep_video_jobs():
+    """Delete leftovers (abandoned uploads, old status files) older than a day."""
+    cutoff = time.time() - 86400
+    for path in glob.glob(os.path.join(VIDEO_JOB_DIR, "*")):
+        try:
+            if os.path.getmtime(path) < cutoff:
+                os.remove(path)
+        except OSError:
+            pass
+
+
+def run_video_job(upload_id, house, group):
+    src = video_job_path(upload_id, "part")
+    out_mp4, out_jpg = video_job_path(upload_id, "mp4"), video_job_path(upload_id, "jpg")
+    stem = moon_video.video_stem(house, group, "square")
+    try:
+        ffmpeg = moon_video.find_ffmpeg()
+        last = [0.0]
+
+        def progress(fraction):
+            if time.time() - last[0] >= 2:  # a status write every 2 s is enough for the page
+                last[0] = time.time()
+                write_video_job(upload_id, progress=round(fraction, 3))
+
+        write_video_job(upload_id, state="compressing", progress=0)
+        threads = os.environ.get("MOON_VIDEO_FFMPEG_THREADS", "").strip() or "2"
+        moon_video.compress(ffmpeg, src, out_mp4, "square", on_progress=progress, threads=threads)
+        moon_video.make_poster(ffmpeg, out_mp4, out_jpg)
+        write_video_job(upload_id, state="uploading", progress=1)
+        # Poster first: once the video is listed, its poster is already there
+        moon_video.upload(out_jpg, f"{stem}.jpg", "image/jpeg")
+        moon_video.upload(out_mp4, f"{stem}.mp4", "video/mp4")
+        moon_video.list_videos(force=True)
+        videos = moon_forecast_videos(house, group)
+        write_video_job(upload_id, state="done", file=f"{stem}.mp4",
+                        size_mb=round(os.path.getsize(out_mp4) / 1_048_576, 1),
+                        url=videos["square"], poster=videos["poster"], version=videos["version"])
+    except Exception as exc:
+        app.logger.exception("Video job %s failed", upload_id)
+        write_video_job(upload_id, state="error", error=str(exc)[:500])
+    finally:
+        for path in (src, out_mp4, out_jpg):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+
+@app.route("/admin/moon-forecasts/video/chunk", methods=["POST"])
+def admin_moon_video_chunk():
+    upload_id = request.args.get("upload_id", "")
+    if not UPLOAD_ID_RE.match(upload_id):
+        return jsonify({"error": "Invalid upload id"}), 400
+    try:
+        offset = int(request.args.get("offset", ""))
+    except ValueError:
+        return jsonify({"error": "Invalid offset"}), 400
+    data = request.get_data(cache=False)
+    if not data or len(data) > VIDEO_CHUNK_SIZE:
+        return jsonify({"error": "Invalid chunk size"}), 400
+    os.makedirs(VIDEO_JOB_DIR, exist_ok=True)
+    path = video_job_path(upload_id, "part")
+    if offset == 0 and not os.path.exists(path):
+        sweep_video_jobs()
+        open(path, "wb").close()
+    size = os.path.getsize(path) if os.path.exists(path) else -1
+    if size == offset + len(data):
+        return jsonify({"ok": True, "received": size})  # a retried chunk that already arrived
+    if size != offset:
+        return jsonify({"error": f"Chunk out of order (have {size} bytes, got offset {offset})"}), 409
+    if offset + len(data) > VIDEO_MAX_UPLOAD:
+        return jsonify({"error": f"The file is larger than {VIDEO_MAX_UPLOAD // 1_048_576} MB"}), 413
+    with open(path, "ab") as f:
+        f.write(data)
+    return jsonify({"ok": True, "received": offset + len(data)})
+
+
+@app.route("/admin/moon-forecasts/video/finish", methods=["POST"])
+def admin_moon_video_finish():
+    data = request.get_json(silent=True) or {}
+    upload_id = str(data.get("upload_id") or "")
+    if not UPLOAD_ID_RE.match(upload_id):
+        return jsonify({"error": "Invalid upload id"}), 400
+    try:
+        house, group, size = int(data.get("house")), int(data.get("group")), int(data.get("size"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid house, group or size"}), 400
+    if not (1 <= house <= 12 and 1 <= group <= 10):
+        return jsonify({"error": "Invalid house or group"}), 400
+    problems = moon_upload_problems()
+    if problems:
+        return jsonify({"error": "Upload is not configured: " + "; ".join(problems)}), 503
+    path = video_job_path(upload_id, "part")
+    if not os.path.exists(path) or os.path.getsize(path) != size:
+        return jsonify({"error": "The upload is incomplete; try again"}), 409
+    # One video at a time: encoding is heavy for a small instance
+    for status_file in glob.glob(os.path.join(VIDEO_JOB_DIR, "*.json")):
+        other = os.path.basename(status_file)[:-5]
+        job = read_video_job(other)
+        if other != upload_id and job and video_job_is_active(job):
+            return jsonify({"error": f"House {job.get('house')} group {job.get('group')} is still being "
+                                     "processed; try again when it is done"}), 409
+    write_video_job(upload_id, state="queued", house=house, group=group,
+                    file_name=str(data.get("file_name") or "")[:200], progress=0)
+    threading.Thread(target=run_video_job, args=(upload_id, house, group), daemon=True).start()
+    return jsonify({"ok": True, "upload_id": upload_id})
+
+
+@app.route("/admin/moon-forecasts/video/status/<upload_id>")
+def admin_moon_video_status(upload_id):
+    if not UPLOAD_ID_RE.match(upload_id):
+        return jsonify({"error": "Invalid upload id"}), 400
+    job = read_video_job(upload_id)
+    if job is None:
+        return jsonify({"error": "Unknown upload (the server may have restarted)"}), 404
+    if job.get("state") in VIDEO_ACTIVE_STATES and not video_job_is_active(job):
+        job["state"], job["error"] = "error", "The job stopped (the server may have restarted); upload again"
+    return jsonify(job)
 
 
 if __name__ == "__main__":

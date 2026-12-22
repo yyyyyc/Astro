@@ -6,18 +6,18 @@ Output names:               house-01-v1-square.mp4 / house-01-v1-portrait.mp4  (
 
 Usage:  python prepare_moon_videos.py <input folder> <output folder>
 The input folder is searched with its subfolders. Needs ffmpeg: either on PATH, or the bundled one from
-`pip install imageio-ffmpeg` (dev tool only, not in requirements.txt). Files already in the output folder are skipped.
+`pip install imageio-ffmpeg` (in requirements.txt). Files already in the output folder are skipped.
+The compression settings live in moon_video.py and are the same as for an upload on /admin/moon-forecasts.
 """
 import re
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
+import moon_video
+
 NAME_RE = re.compile(r"house\s*(\d+).*?version\s*(\d+).*?(1-1|1x1|916|9-16|9x16)\.mp4$", re.I)
 SHAPES = {"1-1": "square", "1x1": "square", "916": "portrait", "9-16": "portrait", "9x16": "portrait"}
-# Long side 720 px: sharp on phones, small files. CRF 28 ≈ 3–8 MB for a 1–2 minute video.
-SCALE = {"square": "720:720", "portrait": "720:1280"}
+SCALE = moon_video.SCALE  # same settings as the upload on /admin/moon-forecasts
 
 
 def target_name(src: Path):
@@ -30,22 +30,7 @@ def target_name(src: Path):
     return f"house-{house:02d}-v{version}-{shape}", shape
 
 
-def find_ffmpeg():
-    exe = shutil.which("ffmpeg")
-    if exe:
-        return exe
-    try:
-        import imageio_ffmpeg
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except ImportError:
-        sys.exit("ffmpeg not found. Install it with: python -m pip install imageio-ffmpeg")
-
-
 FFMPEG = None
-
-
-def run(cmd):
-    subprocess.run([FFMPEG, *cmd[1:]], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
 def main():
@@ -55,7 +40,9 @@ def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     src_dir, out_dir = Path(sys.argv[1]), Path(sys.argv[2])
-    FFMPEG = find_ffmpeg()
+    FFMPEG = moon_video.find_ffmpeg()
+    if FFMPEG is None:
+        sys.exit("ffmpeg not found. Install it with: python -m pip install imageio-ffmpeg")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     done, skipped = [], []
@@ -71,14 +58,10 @@ def main():
         partial = out_dir / f"{stem}.partial.mp4"
         if not video.exists():
             print(f"{src.name}  →  {video.name}")
-            w, h = SCALE[shape].split(":")
-            run(["ffmpeg", "-y", "-i", str(src),
-                 "-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",
-                 "-c:v", "libx264", "-preset", "slow", "-crf", "28", "-pix_fmt", "yuv420p",
-                 "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(partial)])
+            moon_video.compress(FFMPEG, src, partial, shape)
             partial.replace(video)  # only a finished file gets the final name, so a rerun redoes an interrupted one
         if not poster.exists():
-            run(["ffmpeg", "-y", "-ss", "1", "-i", str(video), "-frames:v", "1", "-q:v", "4", str(poster)])
+            moon_video.make_poster(FFMPEG, video, poster)
         done.append((video.name, video.stat().st_size / 1_048_576))
 
     print()

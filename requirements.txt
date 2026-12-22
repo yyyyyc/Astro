@@ -7,3 +7,5 @@ gunicorn
 sqlalchemy>=2.0
 psycopg[binary]>=3.3
 python-dotenv>=1.0
+boto3>=1.34
+imageio-ffmpeg>=0.5

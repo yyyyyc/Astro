@@ -31,7 +31,7 @@ It answers four questions, plus a Hebrew landing page for ad campaigns:
 | Moon of Transit | Moon of Transit page | Which sign is the real Moon in right now, when does it move on, and what does that mean for me? | ✅ |
 | Moon of Transit (landing) | `/lp/moon` | Same as Moon of Transit, as a short guided funnel in Hebrew for visitors from ads (e.g. Facebook) | ✅ |
 | Landing subscribers admin | `/admin/subscribers` | View and edit landing page subscribers and their e-mail log | ✅ |
-| Moon forecasts admin | `/admin/moon-forecasts` | See the video and edit the text of every Moon of Transit house + group | ✅ |
+| Moon forecasts admin | `/admin/moon-forecasts` | See the video and edit the text of every Moon of Transit house + group; upload a new square video (compressed on the server, stored in Cloudflare R2) | ✅ |
 | Scheduled e-mails (test) | Render Cron Job + `/admin/recipients` | Sends the current Moon of Transit forecast by e-mail to test recipients on the days and times they chose | ✅ |
 | Forecast update e-mails | Render Cron Job + `/lp/moon/unsubscribe/…` | Sends a confirmation e-mail right after sign-up (double opt-in), then sends confirmed landing page subscribers their own forecast once per Moon sign; off until `LANDING_WELCOME` / `LANDING_UPDATES` are set | ✅ |
 
@@ -194,6 +194,22 @@ house, with jump links to each house.
    jump bar, and the browser warns before leaving the page.
 4. A saved text is used at once by the landing page, `/forecast/moon-transit` and the e-mails. Edits are not
    logged and there is no history of earlier texts.
+5. **Upload square video (vG)** ✅ on every card: the owner picks the raw 1:1 export; after a confirmation it
+   is stored as `house-HH-vG-square.mp4` + `.jpg` poster, where G = the card's group (an existing file of that
+   name is replaced). Steps:
+   - The browser sends the file in 4 MB chunks (`POST /admin/moon-forecasts/video/chunk`), so no request is
+     large or long (no Cloudflare request size limit, no worker timeout); a failed chunk is retried. At most 2 GB.
+   - `POST /admin/moon-forecasts/video/finish` starts one background job on the server: the video is
+     compressed exactly as by `prepare_moon_videos.py` (`moon_video.py`: 720×720, H.264 CRF 28 "slow",
+     AAC 96k, fast start; `MOON_VIDEO_FFMPEG_THREADS`, default 2), a poster is taken from second 1, and both
+     files are uploaded to the Cloudflare R2 bucket (poster first). ffmpeg comes from the `imageio-ffmpeg` package.
+   - The page polls `GET /admin/moon-forecasts/video/status/<id>` and shows a progress bar
+     (uploading → shrinking % → saving to R2); when done, the card plays the new video.
+   - Only one video is processed at a time; a second one is refused until the first is done. A job with no
+     news for 20 minutes (e.g. the server restarted) is reported as stopped. Temp files are deleted after
+     the job; leftovers older than a day are swept.
+   - The upload button is off, with the reason shown, when an `R2_*` setting, `MOON_VIDEO_BASE_URL` or ffmpeg
+     is missing. Uploads are not logged; the replaced file is not kept.
 
 ## 3. Required user inputs
 
@@ -326,14 +342,21 @@ to a feature that is still planned.
    are sized so the video is seen whole. File names:
    `house-01-v1-square.mp4`, `house-01-v1-portrait.mp4` … `house-12-v2-portrait.mp4`, each with a `.jpg`
    poster frame of the same name.
-   - **Where the files live:** the `MOON_VIDEO_BASE_URL` environment variable (e.g. a public Supabase Storage
-     bucket URL). When it is not set, the server looks in `media/videos/moon/`.
-   - **Which versions exist:** the `MOON_VIDEO_VERSIONS` environment variable (default `1`). A group whose
+   - **Where the files live:** a public Cloudflare R2 bucket; `MOON_VIDEO_BASE_URL` is its public URL (plus
+     the folder, if any). When it is not set, the server looks in `media/videos/moon/`.
+   - **Which versions exist (with R2 settings):** when `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
+     `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` are set (optional `R2_VIDEO_PREFIX` = folder in the bucket), the
+     server lists the bucket's `house-*` files (cached 60 seconds per worker) and decides **per house**: the
+     group's own version if that house has it, else version 1, else a demo video. Each URL gets
+     `?v=<upload time>`, so a replaced video is never served from a cache. If the listing fails, the last
+     good one is kept; an empty listing (likely a wrong bucket or folder) is ignored and the rule below applies.
+   - **Which versions exist (without R2 settings):** the `MOON_VIDEO_VERSIONS` environment variable (default `1`). A group whose
      version is not listed gets version 1. **Currently only version 1 exists**; set it to `1,2` once the
      version 2 videos are uploaded.
    - **Fallback:** with no base URL and no local files for that house, a random demo video
      (`media/videos/video_demo_*.mp4`) is shown. If a video fails to load, the page says the video is not
      available; the forecast text stays readable.
+   - Single square videos can be uploaded from `/admin/moon-forecasts` (2.7 item 5), which compresses them the same way.
    - `prepare_moon_videos.py <input> <output>` compresses the exported files (720px, H.264, fast start),
      renames them to this scheme, makes the posters and lists any missing house or shape.
 4. If the database is unavailable, the video and summary still appear, and the text pop-up says the text
@@ -607,7 +630,7 @@ audio files are not used.
 | Moon of Transit ‏(ירח בטרנזיט) | עמוד הירח בטרנזיט | באיזה מזל נמצא הירח האמיתי עכשיו, מתי יעבור הלאה, ומה המשמעות עבורי? | ✅ |
 | ירח בטרנזיט (עמוד נחיתה) | `/lp/moon` | כמו ירח בטרנזיט, כתהליך קצר ומודרך בעברית למבקרים שמגיעים ממודעות (למשל פייסבוק) | ✅ |
 | ניהול הנרשמים בעמוד הנחיתה | `/admin/subscribers` | צפייה ועריכה של הנרשמים בעמוד הנחיתה ושל יומן המיילים שלהם | ✅ |
-| ניהול תחזיות הירח | `/admin/moon-forecasts` | צפייה בסרטון ועריכת הטקסט של כל בית + קבוצה בירח בטרנזיט | ✅ |
+| ניהול תחזיות הירח | `/admin/moon-forecasts` | צפייה בסרטון ועריכת הטקסט של כל בית + קבוצה בירח בטרנזיט; העלאת סרטון ריבועי חדש (נדחס בשרת ונשמר ב-Cloudflare R2) | ✅ |
 | מיילים מתוזמנים (בדיקה) | Render Cron Job + ‏`/admin/recipients` | שולח במייל את תחזית הירח בטרנזיט הנוכחית לנמעני בדיקה בימים ובשעות שבחרו | ✅ |
 | מיילי עדכון תחזית | Render Cron Job + ‏`/lp/moon/unsubscribe/…` | שולח מייל אישור מיד אחרי ההרשמה (אישור כפול), ואחר כך שולח לנרשמים שאישרו את התחזית האישית שלהם פעם אחת בכל מזל של הירח; כבוי עד שמגדירים `LANDING_WELCOME` / ‏`LANDING_UPDATES` | ✅ |
 
@@ -754,6 +777,20 @@ audio files are not used.
    בשורת הקפיצה, והדפדפן מזהיר לפני יציאה מהעמוד.
 4. טקסט שנשמר משמש מיד את עמוד הנחיתה, את `/forecast/moon-transit` ואת המיילים. העריכות אינן נרשמות ביומן ואין
    היסטוריה של טקסטים קודמים.
+5. **Upload square video (vG)** ✅ בכל כרטיס: בעל האתר בוחר את קובץ ה-1:1 הגולמי; אחרי אישור הוא נשמר בשם
+   `house-HH-vG-square.mp4` + פוסטר `.jpg`, כאשר G = הקבוצה של הכרטיס (קובץ קיים באותו שם מוחלף). השלבים:
+   - הדפדפן שולח את הקובץ בחלקים של 4MB ‏(`POST /admin/moon-forecasts/video/chunk`), כך שאף בקשה אינה גדולה
+     או ארוכה (אין מגבלת גודל בקשה של Cloudflare ואין timeout של ה-worker); חלק שנכשל נשלח שוב. עד 2GB.
+   - `POST /admin/moon-forecasts/video/finish` מפעיל עבודת רקע אחת בשרת: הסרטון נדחס בדיוק כמו ב-
+     `prepare_moon_videos.py` ‏(`moon_video.py`: ‏720×720, H.264 CRF 28 "slow", ‏AAC 96k, התחלה מהירה;
+     `MOON_VIDEO_FFMPEG_THREADS`, ברירת מחדל 2), נלקח פוסטר מהשנייה הראשונה, ושני הקבצים מועלים ל-bucket
+     ב-Cloudflare R2 (הפוסטר קודם). ffmpeg מגיע מהחבילה `imageio-ffmpeg`.
+   - העמוד בודק את `GET /admin/moon-forecasts/video/status/<id>` ומציג פס התקדמות
+     (העלאה ← דחיסה % ← שמירה ב-R2); בסיום הכרטיס מנגן את הסרטון החדש.
+   - רק סרטון אחד מעובד בכל פעם; סרטון נוסף נדחה עד שהראשון מסתיים. עבודה בלי עדכון 20 דקות (למשל אחרי
+     הפעלה מחדש של השרת) מדווחת כעצרה. הקבצים הזמניים נמחקים בסוף העבודה; שאריות בנות יותר מיום נמחקות.
+   - כפתור ההעלאה כבוי, עם הסיבה, כשחסרה הגדרת `R2_*`, ‏`MOON_VIDEO_BASE_URL` או ffmpeg. ההעלאות אינן נרשמות
+     ביומן; הקובץ שהוחלף אינו נשמר.
 
 ## 3. קלט נדרש מהמשתמש
 
@@ -881,13 +918,20 @@ audio files are not used.
    העמוד מוסתרת, והגלגל והסרטון מוקטנים כך שהסרטון נראה במלואו. שמות הקבצים:
    `house-01-v1-square.mp4`, `house-01-v1-portrait.mp4` … `house-12-v2-portrait.mp4`, ולכל אחד תמונת
    פוסטר `.jpg` באותו שם.
-   - **היכן הקבצים נמצאים:** משתנה הסביבה `MOON_VIDEO_BASE_URL` (למשל כתובת של bucket ציבורי ב-Supabase
-     Storage). כשהוא לא מוגדר, השרת מחפש בתיקייה `media/videos/moon/`.
-   - **אילו גרסאות קיימות:** משתנה הסביבה `MOON_VIDEO_VERSIONS` (ברירת מחדל `1`). קבוצה שהגרסה שלה לא
+   - **היכן הקבצים נמצאים:** ב-bucket ציבורי ב-Cloudflare R2; ‏`MOON_VIDEO_BASE_URL` הוא הכתובת הציבורית שלו
+     (בתוספת התיקייה, אם יש). כשהוא לא מוגדר, השרת מחפש בתיקייה `media/videos/moon/`.
+   - **אילו גרסאות קיימות (עם הגדרות R2):** כשמוגדרים `R2_ACCOUNT_ID`, ‏`R2_ACCESS_KEY_ID`,
+     `R2_SECRET_ACCESS_KEY` ו-`R2_BUCKET` (ו-`R2_VIDEO_PREFIX` אופציונלי = תיקייה ב-bucket), השרת קורא את רשימת
+     קובצי `house-*` ב-bucket (נשמרת 60 שניות בכל worker) ומחליט **לכל בית בנפרד**: הגרסה של הקבוצה אם יש
+     אותה לבית, אחרת גרסה 1, אחרת סרטון דוגמה. לכל כתובת מתווסף `?v=<זמן ההעלאה>`, כך שסרטון שהוחלף לא מוגש
+     מזיכרון מטמון. אם קריאת הרשימה נכשלת, נשמרת הרשימה התקינה האחרונה; רשימה ריקה (כנראה bucket או תיקייה
+     שגויים) נזנחת וחל הכלל הבא.
+   - **אילו גרסאות קיימות (בלי הגדרות R2):** משתנה הסביבה `MOON_VIDEO_VERSIONS` (ברירת מחדל `1`). קבוצה שהגרסה שלה לא
      מופיעה מקבלת את גרסה 1. **כרגע קיימת רק גרסה 1**; יש לשנות ל-`1,2` אחרי העלאת סרטוני גרסה 2.
    - **גיבוי:** כשאין כתובת בסיס ואין קבצים מקומיים לאותו בית, מוצג סרטון דוגמה אקראי
      (`media/videos/video_demo_*.mp4`). אם סרטון לא נטען, העמוד מודיע שהסרטון אינו זמין; טקסט התחזית
      נשאר זמין לקריאה.
+   - אפשר להעלות סרטון ריבועי בודד מ-`/admin/moon-forecasts` ‏(2.7 סעיף 5), והוא נדחס באותו אופן.
    - `prepare_moon_videos.py <input> <output>` דוחס את הקבצים המיוצאים (720px, H.264, התחלה מהירה),
      משנה את שמם לפי השיטה הזו, יוצר את הפוסטרים ומדווח על בית או צורה חסרים.
 4. אם מסד הנתונים אינו זמין, הסרטון והסיכום עדיין מוצגים, והחלון הקופץ מודיע שהטקסט אינו זמין כרגע.
