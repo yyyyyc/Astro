@@ -33,6 +33,8 @@ It answers four questions, plus a Hebrew landing page for ad campaigns:
 | Landing subscribers admin | `/admin/subscribers` | View and edit landing page subscribers and their e-mail log | ✅ |
 | Moon forecasts admin | `/admin/moon-forecasts` | See the video and edit the text of every Moon of Transit house + group; upload a new square video (compressed on the server, stored in Cloudflare R2) | ✅ |
 | Tertiary I forecasts admin | `/admin/tertiary1-forecasts` | See the video and edit each of the 29 Tertiary I texts (each shared by many sign + degree results); upload or delete a square video per text | ✅ |
+| Tertiary II forecasts admin | `/admin/tertiary2-forecasts` | The same for the 36 Tertiary II texts (one per sign + decan) | ✅ |
+| Secondary forecasts admin | `/admin/secondary-forecasts` | The same for the 27 Secondary Progression texts | ✅ |
 | Scheduled e-mails (test) | Render Cron Job + `/admin/recipients` | Sends the current Moon of Transit forecast by e-mail to test recipients on the days and times they chose | ✅ |
 | Forecast update e-mails | Render Cron Job + `/lp/moon/unsubscribe/…` | Sends a confirmation e-mail right after sign-up (double opt-in), then sends confirmed landing page subscribers their own forecast once per Moon sign; off until `LANDING_WELCOME` / `LANDING_UPDATES` are set | ✅ |
 
@@ -53,10 +55,10 @@ password-protected admin page (2.5).
    then two results: the **Tertiary I** Moon and the **Tertiary II** Moon. Each shows the sign, the
    degree with minutes and seconds, and the "progressed chart date" it was calculated for.
 5. The user **clicks a Moon row** to see the forecast text for that result.
-6. **Tertiary I video** ✅: when the text of that result has a video (uploaded on `/admin/tertiary1-forecasts`,
-   2.8), it is shown under the text, square, with its poster; it does not play by itself. `/forecast/tertiary1`
-   returns it as `video` (`null` when there is none, or when R2 cannot be read; the text is still shown).
-   Tertiary II has no videos.
+6. **Forecast video** ✅: when the text of that result has a video (uploaded on `/admin/tertiary1-forecasts` or
+   `/admin/tertiary2-forecasts`, 2.8), it is shown under the text, square, with its poster; it does not play by
+   itself. `/forecast/tertiary1` and `/forecast/tertiary2` return it as `video` (`null` when there is none, or
+   when R2 cannot be read; the text is still shown).
 
 ### 2.2 Secondary Progression
 
@@ -65,6 +67,8 @@ password-protected admin page (2.5).
 3. The user clicks **Calculate Secondary Progression**.
 4. The site shows a summary (timezone, birth local/UTC, progression date, age in years), the progressed
    Moon's sign and degree, and **the forecast text appears automatically**, with no extra click.
+5. **Forecast video** ✅: when that text has a video (uploaded on `/admin/secondary-forecasts`, 2.8), it is shown
+   under the text, as in 2.1 item 6. `/forecast/secondary` returns it as `video`.
 
 ### 2.3 Moon of Transit
 
@@ -228,11 +232,26 @@ house, with jump links to each house.
      last saved before this column was added (2026-12-22) show "not recorded". Before the column exists the
      page works without text dates.
 
-### 2.8 Tertiary I forecasts admin (`/admin/tertiary1-forecasts`) ✅
+### 2.8 Tertiary I, Tertiary II and Secondary forecasts admin ✅
 
-An English page for the site owner, with the same login and protections as 2.5, in the same style as 2.7.
-The 360 rows of `tbl_tertiary1_forecasts` (sign × degree) share 29 texts (section 6), so **a card is one text**
-(`forecast_id` of `tbl_tertiary1_forecasts_texts`), not one sign + degree.
+Three English pages for the site owner, with the same login and protections as 2.5, in the same style as 2.7:
+`/admin/tertiary1-forecasts`, `/admin/tertiary2-forecasts` and `/admin/secondary-forecasts`. They are one page
+(`templates/admin_text_forecasts.html`) with a settings entry per technique (`TEXT_TECHNIQUES` in `app.py`).
+In each technique the 360 sign × degree rows share fewer texts (section 6), so **a card is one text**
+(`forecast_id` of the texts table), not one sign + degree. Cards take one row each.
+
+| | Tertiary I | Tertiary II | Secondary |
+|---|---|---|---|
+| Texts table | `tbl_tertiary1_forecasts_texts` (29) | `tbl_tertiary2_forecasts_texts` (36) | `tbl_secondary_progression_forecasts_texts` (27) |
+| Cards grouped by | Cardinal / Fixed / Mutable | sign (3 cards each: 0°–9°, 10°–19°, 20°–29°) | Cardinal / Fixed / Mutable |
+| Video folder in R2 | `tertiary1/` | `tertiary2/` | `secondary/` |
+| Video shown on | main page, under Tertiary I | main page, under Tertiary II | Secondary Progression page |
+| `updated_at` added by | `docs/sql/2026-12-24_tertiary1_texts_updated_at.sql` | `docs/sql/2026-12-24_tertiary2_secondary_texts_updated_at.sql` | same file |
+
+Items 1–6 below describe Tertiary I; the other two pages work the same way with the values in the table.
+In Secondary, text 6 is used by the cardinal signs (6°, 15°, 24°) and by the mutable signs at 0°, so it is shown
+under Cardinal with a **Mixed** tag (the data is left as it is). Until a page's SQL file has been run, the page
+says so and shows no text dates.
 
 1. **Grouping:** cards are grouped by the signs that use them: **Cardinal** (Aries, Cancer, Libra, Capricorn:
    texts 1–9), **Fixed** (Taurus, Leo, Scorpio, Aquarius: 10–19), **Mutable** (Gemini, Virgo, Sagittarius,
@@ -557,9 +576,8 @@ Rules:
 ## 7. Database interactions ✅
 
 - **Forecast texts are read-only for visitors.** Only the admin pages change them: `/admin/moon-forecasts`
-  (2.7) saves Moon of Transit texts, and `/admin/tertiary1-forecasts` (2.8) updates existing Tertiary I texts
-  (it never inserts texts or changes the sign + degree mapping). Tertiary II and Secondary texts are never
-  changed. The site stores nothing about users' calculations. The date of birth is not stored on the server (the landing page keeps it only in
+  (2.7) saves Moon of Transit texts, and the Tertiary I, Tertiary II and Secondary admin pages (2.8) update
+  existing texts of those techniques (they never insert texts or change the sign + degree mapping). The site stores nothing about users' calculations. The date of birth is not stored on the server (the landing page keeps it only in
   the visitor's own browser; see 2.4).
 - **Landing page e-mails** ✅. Each valid address is saved once, in lower
   case, with the time it was first entered, in `tbl_landing_emails`, together with the visitor's **Sun sign**
@@ -684,6 +702,8 @@ audio files are not used.
 | ניהול הנרשמים בעמוד הנחיתה | `/admin/subscribers` | צפייה ועריכה של הנרשמים בעמוד הנחיתה ושל יומן המיילים שלהם | ✅ |
 | ניהול תחזיות הירח | `/admin/moon-forecasts` | צפייה בסרטון ועריכת הטקסט של כל בית + קבוצה בירח בטרנזיט; העלאת סרטון ריבועי חדש (נדחס בשרת ונשמר ב-Cloudflare R2) | ✅ |
 | ניהול תחזיות Tertiary I | `/admin/tertiary1-forecasts` | צפייה בסרטון ועריכה של כל אחד מ-29 הטקסטים של Tertiary I (כל טקסט משותף לתוצאות רבות של מזל + מעלה); העלאה או מחיקה של סרטון ריבועי לכל טקסט | ✅ |
+| ניהול תחזיות Tertiary II | `/admin/tertiary2-forecasts` | אותו דבר עבור 36 הטקסטים של Tertiary II (אחד לכל מזל + דקאן) | ✅ |
+| ניהול תחזיות הסקנדרית | `/admin/secondary-forecasts` | אותו דבר עבור 27 הטקסטים של הפרוגרסיה הסקנדרית | ✅ |
 | מיילים מתוזמנים (בדיקה) | Render Cron Job + ‏`/admin/recipients` | שולח במייל את תחזית הירח בטרנזיט הנוכחית לנמעני בדיקה בימים ובשעות שבחרו | ✅ |
 | מיילי עדכון תחזית | Render Cron Job + ‏`/lp/moon/unsubscribe/…` | שולח מייל אישור מיד אחרי ההרשמה (אישור כפול), ואחר כך שולח לנרשמים שאישרו את התחזית האישית שלהם פעם אחת בכל מזל של הירח; כבוי עד שמגדירים `LANDING_WELCOME` / ‏`LANDING_UPDATES` | ✅ |
 
@@ -704,9 +724,10 @@ audio files are not used.
    שתי תוצאות: הירח של **Tertiary I** והירח של **Tertiary II**. בכל אחת מוצגים המזל, המעלה עם
    הדקות והשניות, ו"תאריך המפה המתקדמת" שעבורו בוצע החישוב.
 5. המשתמש **לוחץ על שורת הירח** כדי לראות את טקסט התחזית של אותה תוצאה.
-6. **סרטון Tertiary I** ✅: כשלטקסט של התוצאה יש סרטון (שהועלה ב-`/admin/tertiary1-forecasts`, ‏2.8), הוא מוצג
-   מתחת לטקסט, ריבועי, עם תמונת הפוסטר; הוא אינו מתנגן מעצמו. ‏`/forecast/tertiary1` מחזיר אותו בשדה `video`
-   (`null` כשאין סרטון, או כשאי אפשר לקרוא את R2; הטקסט מוצג בכל מקרה). ל-Tertiary II אין סרטונים.
+6. **סרטון התחזית** ✅: כשלטקסט של התוצאה יש סרטון (שהועלה ב-`/admin/tertiary1-forecasts` או
+   ב-`/admin/tertiary2-forecasts`, ‏2.8), הוא מוצג מתחת לטקסט, ריבועי, עם תמונת הפוסטר; הוא אינו מתנגן מעצמו.
+   ‏`/forecast/tertiary1` ו-`/forecast/tertiary2` מחזירים אותו בשדה `video` (`null` כשאין סרטון, או כשאי אפשר
+   לקרוא את R2; הטקסט מוצג בכל מקרה).
 
 ### 2.2 פרוגרסיה סקנדרית
 
@@ -715,6 +736,8 @@ audio files are not used.
 3. המשתמש לוחץ על **Calculate Secondary Progression**.
 4. האתר מציג סיכום (אזור זמן, זמן הלידה המקומי וב-UTC, תאריך הפרוגרסיה, הגיל בשנים), את המזל
    והמעלה של הירח המתקדם, ו**טקסט התחזית מופיע אוטומטית**, ללא לחיצה נוספת.
+5. **סרטון התחזית** ✅: כשלטקסט יש סרטון (שהועלה ב-`/admin/secondary-forecasts`, ‏2.8), הוא מוצג מתחת לטקסט,
+   כמו ב-2.1 סעיף 6. ‏`/forecast/secondary` מחזיר אותו בשדה `video`.
 
 ### 2.3 ירח בטרנזיט
 
@@ -859,11 +882,26 @@ audio files are not used.
      טקסטים שנשמרו לאחרונה לפני הוספת העמודה (22/12/2026) מוצגים כ-"not recorded". לפני שהעמודה קיימת העמוד
      עובד בלי תאריכי טקסט.
 
-### 2.8 ניהול תחזיות Tertiary I ‏(`/admin/tertiary1-forecasts`) ✅
+### 2.8 ניהול תחזיות Tertiary I, ‏Tertiary II והסקנדרית ✅
 
-עמוד באנגלית לבעל האתר, עם אותה התחברות ואותן הגנות כמו ב-2.5, באותו סגנון כמו 2.7.
-360 השורות של `tbl_tertiary1_forecasts` (מזל × מעלה) חולקות 29 טקסטים (סעיף 6), ולכן **כל כרטיס הוא טקסט אחד**
-(`forecast_id` של `tbl_tertiary1_forecasts_texts`), ולא מזל + מעלה אחד.
+שלושה עמודים באנגלית לבעל האתר, עם אותה התחברות ואותן הגנות כמו ב-2.5, באותו סגנון כמו 2.7:
+`/admin/tertiary1-forecasts`, ‏`/admin/tertiary2-forecasts` ו-`/admin/secondary-forecasts`. הם עמוד אחד
+(`templates/admin_text_forecasts.html`) עם רשומת הגדרות לכל שיטה (`TEXT_TECHNIQUES` ב-`app.py`).
+בכל שיטה 360 השורות של מזל × מעלה חולקות פחות טקסטים (סעיף 6), ולכן **כל כרטיס הוא טקסט אחד**
+(`forecast_id` של טבלת הטקסטים), ולא מזל + מעלה אחד. כל כרטיס תופס שורה שלמה.
+
+| | Tertiary I | Tertiary II | סקנדרית |
+|---|---|---|---|
+| טבלת הטקסטים | `tbl_tertiary1_forecasts_texts` ‏(29) | `tbl_tertiary2_forecasts_texts` ‏(36) | `tbl_secondary_progression_forecasts_texts` ‏(27) |
+| קיבוץ הכרטיסים | Cardinal / Fixed / Mutable | לפי מזל (3 כרטיסים לכל מזל: 0°–9°, ‏10°–19°, ‏20°–29°) | Cardinal / Fixed / Mutable |
+| תיקיית הסרטונים ב-R2 | `tertiary1/` | `tertiary2/` | `secondary/` |
+| היכן מוצג הסרטון | העמוד הראשי, מתחת ל-Tertiary I | העמוד הראשי, מתחת ל-Tertiary II | עמוד הפרוגרסיה הסקנדרית |
+| `updated_at` נוסף על ידי | `docs/sql/2026-12-24_tertiary1_texts_updated_at.sql` | `docs/sql/2026-12-24_tertiary2_secondary_texts_updated_at.sql` | אותו קובץ |
+
+סעיפים 1–6 להלן מתארים את Tertiary I; שני העמודים האחרים פועלים באותו אופן עם הערכים שבטבלה.
+בסקנדרית, טקסט 6 משמש את המזלות הקרדינליים (6°, ‏15°, ‏24°) ואת המזלות המשתנים ב-0°, ולכן הוא מוצג תחת
+Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). עד שקובץ ה-SQL של עמוד מורץ, העמוד מציין זאת ואינו
+מציג תאריכי טקסט.
 
 1. **קיבוץ:** הכרטיסים מקובצים לפי המזלות שמשתמשים בהם: **Cardinal** (טלה, סרטן, מאזניים, גדי: טקסטים 1–9),
    **Fixed** (שור, אריה, עקרב, דלי: ‏10–19), **Mutable** (תאומים, בתולה, קשת, דגים: ‏20–29), עם קישורי קפיצה.
@@ -1165,8 +1203,8 @@ audio files are not used.
 ## 7. עבודה מול מסד הנתונים ✅
 
 - **טקסטי התחזית לקריאה בלבד עבור המבקרים.** רק עמודי הניהול משנים אותם: `/admin/moon-forecasts` ‏(2.7) שומר
-  טקסטים של הירח בטרנזיט, ו-`/admin/tertiary1-forecasts` ‏(2.8) מעדכן טקסטים קיימים של Tertiary I (הוא לעולם
-  אינו מוסיף טקסטים ואינו משנה את המיפוי של מזל + מעלה). טקסטי Tertiary II והסקנדרית לעולם אינם משתנים. האתר
+  טקסטים של הירח בטרנזיט, ועמודי הניהול של Tertiary I, ‏Tertiary II והסקנדרית (2.8) מעדכנים טקסטים קיימים של
+  שיטות אלה (הם לעולם אינם מוסיפים טקסטים ואינם משנים את המיפוי של מזל + מעלה). האתר
   אינו שומר דבר על החישובים של המשתמשים. תאריך הלידה אינו נשמר בשרת (עמוד הנחיתה שומר אותו רק בדפדפן של המבקר; ראו 2.4).
 - **כתובות המייל מעמוד הנחיתה** ✅. כל כתובת תקינה נשמרת פעם אחת, באותיות
   קטנות, עם מועד ההזנה הראשון, בטבלה `tbl_landing_emails`, יחד עם **מזל השמש** של המבקר (`sun_sign`, לצורך

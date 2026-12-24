@@ -1,4 +1,5 @@
 from flask import Flask, render_template, request, jsonify, send_from_directory, Response, redirect, url_for
+import functools
 import hmac
 import threading
 import tempfile
@@ -639,19 +640,9 @@ def tertiary1_forecast():
             "degree": degree,
             "forecast_text": row.forecast_text,
             # The text's video from /admin/tertiary1-forecasts, or None
-            "video": tertiary1_public_video(row.forecast_id),
+            "video": text_public_video("tertiary1", row.forecast_id),
         }
     )
-
-
-def tertiary1_public_video(forecast_id):
-    """{square, poster} for the main page; None when the text has no video or R2 cannot be read."""
-    try:
-        v = tertiary1_video(forecast_id)
-    except Exception as exc:  # the forecast text must still be shown
-        app.logger.error("Tertiary I video lookup failed: %s", type(exc).__name__)
-        return None
-    return {"square": v["square"], "poster": v["poster"]} if v else None
 
 
 @app.route("/forecast/tertiary2")
@@ -669,7 +660,7 @@ def tertiary2_forecast():
             row = conn.execute(
                 text(
                     """
-                    SELECT f.tertiary, t.forecast_text
+                    SELECT f.tertiary, f.forecast_id, t.forecast_text
                     FROM tbl_tertiary2_forecasts f
                     JOIN tbl_tertiary2_forecasts_texts t ON t.forecast_id = f.forecast_id
                     WHERE f.sign_id = :sign_id AND f.degree = :degree
@@ -689,6 +680,8 @@ def tertiary2_forecast():
             "degree": degree,
             "tertiary": row.tertiary,
             "forecast_text": row.forecast_text,
+            # The text's video from /admin/tertiary2-forecasts, or None
+            "video": text_public_video("tertiary2", row.forecast_id),
         }
     )
 
@@ -708,7 +701,7 @@ def secondary_forecast():
             row = conn.execute(
                 text(
                     """
-                    SELECT t.forecast_text
+                    SELECT f.forecast_id, t.forecast_text
                     FROM tbl_secondary_progression_forecasts f
                     JOIN tbl_secondary_progression_forecasts_texts t ON t.forecast_id = f.forecast_id
                     WHERE f.sign_id = :sign_id AND f.degree = :degree
@@ -727,6 +720,8 @@ def secondary_forecast():
             "sign": sign_name,
             "degree": degree,
             "forecast_text": row.forecast_text,
+            # The text's video from /admin/secondary-forecasts, or None
+            "video": text_public_video("secondary", row.forecast_id),
         }
     )
 
@@ -1745,7 +1740,8 @@ _texts_have_updated_at = set()  # texts tables known to have updated_at
 
 def texts_have_updated_at(conn, table):
     """True once the table has its updated_at column (docs/sql/2026-12-22_moon_texts_updated_at.sql,
-    docs/sql/2026-12-24_tertiary1_texts_updated_at.sql); checked until it has."""
+    docs/sql/2026-12-24_tertiary1_texts_updated_at.sql, docs/sql/2026-12-24_tertiary2_secondary_texts_updated_at.sql);
+    checked until it has."""
     if table not in _texts_have_updated_at:
         found = conn.execute(
             text(
@@ -1783,7 +1779,7 @@ def admin_video_info(house, group):
 
 def video_info_for(kind, key):
     """The card description after an upload, for either admin page."""
-    return tertiary1_admin_video_info(key) if kind == "tertiary1" else admin_video_info(*key)
+    return text_admin_video_info(kind, key) if kind in TEXT_TECHNIQUES else admin_video_info(*key)
 
 
 @app.route("/admin/moon-forecasts")
@@ -1934,10 +1930,10 @@ def sweep_video_jobs():
 
 def run_video_job(upload_id, kind, key, stem):
     """Compress the uploaded file, make the poster and store both in R2 as <stem>.mp4/.jpg.
-    kind + key say which card it is for ("moon", (house, group)) or ("tertiary1", forecast_id)."""
+    kind + key say which card it is for: ("moon", (house, group)) or (technique, forecast_id), e.g. ("tertiary1", 7)."""
     src = video_job_path(upload_id, "part")
     out_mp4, out_jpg = video_job_path(upload_id, "mp4"), video_job_path(upload_id, "jpg")
-    listing_prefix = moon_video.TERTIARY1_PREFIX if kind == "tertiary1" else moon_video.MOON_PREFIX
+    listing_prefix = text_video_prefix(kind) if kind in TEXT_TECHNIQUES else moon_video.MOON_PREFIX
     try:
         ffmpeg = moon_video.find_ffmpeg()
         last = [0.0]
@@ -2018,8 +2014,8 @@ def admin_moon_video_finish():
 
 def video_job_card(job):
     """(kind, key) of the card a job is for; jobs from before kinds existed are Moon jobs."""
-    if job.get("kind") == "tertiary1":
-        return "tertiary1", job.get("key")
+    if job.get("kind") in TEXT_TECHNIQUES:
+        return job["kind"], job.get("key")
     return "moon", job.get("key") or [job.get("house"), job.get("group")]
 
 
@@ -2097,22 +2093,53 @@ def admin_video_status(upload_id):
     return jsonify(job)
 
 
-# ── Admin: Tertiary I forecasts (video + editable text per forecast text) ─────
-# 360 sign + degree rows share 29 texts, so a card is one text (forecast_id) and lists the signs and degrees
-# that use it. Saving a text changes every one of them. Its video (one per text, square) is shown on the main
-# page under the Tertiary I forecast. Uploads use the same chunk / job / status code as the Moon page.
-SIGN_MODALITY = {1: "Cardinal", 2: "Fixed", 3: "Mutable"}  # sign_id % 3 → 1, 2, 0 (0 = Mutable)
+# ── Admin: Tertiary I, Tertiary II and Secondary forecasts (video + editable text per text) ──
+# In each technique 360 sign + degree rows share fewer texts (section 6 of PROJECT_LOGIC), so a card is one text
+# (forecast_id) and lists the signs and degrees that use it; saving a text changes every one of them. Each text
+# can have one square video, shown on the public page under that forecast. Uploads use the same chunk / job /
+# status code as the Moon page. One page per technique, all drawn by admin_text_forecasts.html.
+TEXT_TECHNIQUES = {
+    "tertiary1": {
+        "label": "Tertiary I", "slug": "tertiary1", "grouping": "modality",
+        "map_table": "tbl_tertiary1_forecasts", "texts_table": "tbl_tertiary1_forecasts_texts",
+        "video_folder": "tertiary1", "page": "the main page", "shown_on": "the main page, under the Tertiary I forecast",
+        "sql_file": "docs/sql/2026-12-24_tertiary1_texts_updated_at.sql",
+    },
+    "tertiary2": {
+        "label": "Tertiary II", "slug": "tertiary2", "grouping": "sign",
+        "map_table": "tbl_tertiary2_forecasts", "texts_table": "tbl_tertiary2_forecasts_texts",
+        "video_folder": "tertiary2", "page": "the main page", "shown_on": "the main page, under the Tertiary II forecast",
+        "sql_file": "docs/sql/2026-12-24_tertiary2_secondary_texts_updated_at.sql",
+    },
+    "secondary": {
+        "label": "Secondary Progression", "slug": "secondary", "grouping": "modality",
+        "map_table": "tbl_secondary_progression_forecasts", "texts_table": "tbl_secondary_progression_forecasts_texts",
+        "video_folder": "secondary", "page": "the Secondary Progression page",
+        "shown_on": "the Secondary Progression page, under its forecast",
+        "sql_file": "docs/sql/2026-12-24_tertiary2_secondary_texts_updated_at.sql",
+    },
+}
+SIGN_MODALITY = {1: "Cardinal", 2: "Fixed", 3: "Mutable"}
+MODALITY_SIGNS = {name: ", ".join(ZODIAC_SIGNS[i - 1::3]) for i, name in SIGN_MODALITY.items()}
 
 
 def sign_modality(sign_id):
     return SIGN_MODALITY[(sign_id - 1) % 3 + 1]
 
 
-def tertiary1_video(forecast_id):
-    """{square, poster, updated} of a Tertiary I text's video, or None when it has none (or R2 cannot be read)."""
+def text_video_prefix(technique):
+    return f"{TEXT_TECHNIQUES[technique]['video_folder']}/"
+
+
+def text_video_stem(technique, forecast_id, shape="square"):
+    return moon_video.text_stem(TEXT_TECHNIQUES[technique]["video_folder"], forecast_id, shape)
+
+
+def text_video(technique, forecast_id):
+    """{square, poster, updated} of a text's video, or None when it has none (or R2 cannot be read)."""
     base = os.environ.get("MOON_VIDEO_BASE_URL", "").strip().rstrip("/")
-    listed = moon_video.list_videos(name_prefix=moon_video.TERTIARY1_PREFIX) if base else None
-    stem = moon_video.tertiary1_stem(forecast_id, "square")
+    listed = moon_video.list_videos(name_prefix=text_video_prefix(technique)) if base else None
+    stem = text_video_stem(technique, forecast_id)
     if not listed or f"{stem}.mp4" not in listed:
         return None
     poster = f"{stem}.jpg"
@@ -2121,11 +2148,36 @@ def tertiary1_video(forecast_id):
             "updated": listed[f"{stem}.mp4"]}
 
 
-def tertiary1_admin_video_info(forecast_id):
-    """What a card on /admin/tertiary1-forecasts shows for its video (also sent back after an upload or delete)."""
-    v = tertiary1_video(forecast_id) or {"square": None, "poster": None, "updated": None}
+def text_public_video(technique, forecast_id):
+    """{square, poster} for a public forecast; None when the text has no video or R2 cannot be read."""
+    try:
+        v = text_video(technique, forecast_id)
+    except Exception as exc:  # the forecast text must still be shown
+        app.logger.error("%s video lookup failed: %s", technique, type(exc).__name__)
+        return None
+    return {"square": v["square"], "poster": v["poster"]} if v else None
+
+
+def text_admin_video_info(technique, forecast_id):
+    """What a card on an admin text page shows for its video (also sent back after an upload or delete)."""
+    v = text_video(technique, forecast_id) or {"square": None, "poster": None, "updated": None}
     return {**v, "own": bool(v["square"]), "updated_label": admin_time_label(v.get("updated")),
-            "target": f"{moon_video.tertiary1_stem(forecast_id, 'square')}.mp4"}
+            "target": f"{text_video_stem(technique, forecast_id)}.mp4"}
+
+
+def degree_ranges(degrees):
+    """'0°–9°' for a run of 3+ consecutive degrees, else each degree: '1°, 10°, 19°, 28°'."""
+    degrees, parts, i = sorted(degrees), [], 0
+    while i < len(degrees):
+        j = i
+        while j + 1 < len(degrees) and degrees[j + 1] == degrees[j] + 1:
+            j += 1
+        if j - i >= 2:
+            parts.append(f"{degrees[i]}°–{degrees[j]}°")
+        else:
+            parts.extend(f"{d}°" for d in degrees[i:j + 1])
+        i = j + 1
+    return ", ".join(parts)
 
 
 def describe_degrees(uses):
@@ -2133,51 +2185,73 @@ def describe_degrees(uses):
     by_degrees = {}
     for sign_id in sorted(uses):
         by_degrees.setdefault(tuple(sorted(uses[sign_id])), []).append(ZODIAC_SIGNS[sign_id - 1])
-    return "; ".join(f"{', '.join(signs)}: {', '.join(f'{d}°' for d in degrees)}"
-                     for degrees, signs in by_degrees.items())
+    return "; ".join(f"{', '.join(signs)}: {degree_ranges(degrees)}" for degrees, signs in by_degrees.items())
 
 
-@app.route("/admin/tertiary1-forecasts")
-def admin_tertiary1_forecasts():
+def text_card_section(technique, uses):
+    """(section, mixed) of a card: the modality (or, for Tertiary II, the sign) most of its results have;
+    mixed = it is also used by signs of another modality."""
+    if not uses:
+        return "Unused", False
+    if TEXT_TECHNIQUES[technique]["grouping"] == "sign":
+        return ZODIAC_SIGNS[max(uses, key=lambda s: (len(uses[s]), -s)) - 1], len(uses) > 1
+    counts = {}
+    for sign_id, degrees in uses.items():
+        counts[sign_modality(sign_id)] = counts.get(sign_modality(sign_id), 0) + len(degrees)
+    order = list(SIGN_MODALITY.values())
+    return max(counts, key=lambda m: (counts[m], -order.index(m))), len(counts) > 1
+
+
+def admin_text_forecasts(technique):
+    t = TEXT_TECHNIQUES[technique]
     engine = get_engine()
     if engine is None:
         return "ASTRO_DB_URL environment variable is not set.", 500
-    with engine.connect() as conn:
-        updated_col = "updated_at" if texts_have_updated_at(conn, "tbl_tertiary1_forecasts_texts") else "NULL"
+    with engine.connect() as conn:  # table names come from TEXT_TECHNIQUES, never from the request
+        has_updated_at = texts_have_updated_at(conn, t["texts_table"])
+        updated_col = "updated_at" if has_updated_at else "NULL"
         mapping = conn.execute(
-            text("SELECT sign_id, degree, forecast_id FROM tbl_tertiary1_forecasts ORDER BY sign_id, degree")
+            text(f"SELECT sign_id, degree, forecast_id FROM {t['map_table']} "
+                 "WHERE sign_id IS NOT NULL AND degree IS NOT NULL AND forecast_id IS NOT NULL "
+                 "ORDER BY sign_id, degree")
         ).fetchall()
         texts = conn.execute(
             text(f"SELECT forecast_id, forecast_text, {updated_col} AS text_updated_at "
-                 "FROM tbl_tertiary1_forecasts_texts ORDER BY forecast_id")
+                 f"FROM {t['texts_table']} ORDER BY forecast_id")
         ).fetchall()
     uses = {}  # forecast_id -> {sign_id: [degrees]}
-    lookup = {}  # sign_id -> [forecast_id per degree], for the page's sign + degree finder
+    lookup = {}  # sign_id -> {degree: forecast_id}, for the page's sign + degree finder
     for m in mapping:
         uses.setdefault(m.forecast_id, {}).setdefault(m.sign_id, []).append(m.degree)
         lookup.setdefault(m.sign_id, {})[m.degree] = m.forecast_id
-    text_rows = {t.forecast_id: t for t in texts}
-    sections = {name: [] for name in SIGN_MODALITY.values()}
-    sections["Unused"] = []  # texts no sign + degree points at
+    text_rows = {r.forecast_id: r for r in texts}
+    if t["grouping"] == "sign":
+        names = list(ZODIAC_SIGNS)
+    else:
+        names = list(SIGN_MODALITY.values())
+    sections = {name: [] for name in names}
     for fid in sorted(set(text_rows) | set(uses)):
-        t = text_rows.get(fid)
+        row = text_rows.get(fid)
         signs = uses.get(fid, {})
-        modalities = {sign_modality(sid) for sid in signs}
-        section = modalities.pop() if len(modalities) == 1 else ("Unused" if not modalities else "Mixed")
+        section, mixed = text_card_section(technique, signs)
         sections.setdefault(section, []).append(
             {
                 "forecast_id": fid,
-                "text": (t.forecast_text if t else "") or "",
-                "has_text_row": t is not None,
-                "text_updated": admin_time_label(t.text_updated_at) if t else None,
+                "text": (row.forecast_text if row else "") or "",
+                "has_text_row": row is not None,
+                "text_updated": admin_time_label(row.text_updated_at) if row else None,
                 "used_by": describe_degrees(signs),
                 "use_count": sum(len(d) for d in signs.values()),
-                "video": tertiary1_admin_video_info(fid),
+                "mixed": mixed,
+                "video": text_admin_video_info(technique, fid),
             }
         )
     return render_template(
-        "admin_tertiary1_forecasts.html",
+        "admin_text_forecasts.html",
+        tech=t,
+        has_updated_at=has_updated_at,
         sections=[(name, cards) for name, cards in sections.items() if cards],
+        section_notes=MODALITY_SIGNS if t["grouping"] == "modality" else {},
         text_count=len(text_rows),
         signs=ZODIAC_SIGNS,
         lookup={sid: [degrees.get(d) for d in range(30)] for sid, degrees in lookup.items()},
@@ -2185,6 +2259,11 @@ def admin_tertiary1_forecasts():
         upload_problems=moon_upload_problems(),
         chunk_size=VIDEO_CHUNK_SIZE,
         max_upload_mb=VIDEO_MAX_UPLOAD // 1_048_576,
+        urls={
+            "save": url_for(f"admin_save_{technique}_forecast"),
+            "finish": url_for(f"admin_{technique}_video_finish"),
+            "delete": url_for(f"admin_{technique}_video_delete"),
+        },
     )
 
 
@@ -2196,8 +2275,8 @@ def parse_forecast_id(data):
     return fid if 1 <= fid <= 100_000 else None
 
 
-@app.route("/admin/tertiary1-forecasts/save", methods=["POST"])
-def admin_save_tertiary1_forecast():
+def admin_save_text_forecast(technique):
+    t = TEXT_TECHNIQUES[technique]
     data = request.get_json(silent=True) or {}
     fid = parse_forecast_id(data)
     if fid is None:
@@ -2212,27 +2291,26 @@ def admin_save_tertiary1_forecast():
         return jsonify({"error": "ASTRO_DB_URL environment variable is not set."}), 500
     # Only texts that exist are updated: which sign + degree uses which text is not changed here
     with engine.begin() as conn:
-        if texts_have_updated_at(conn, "tbl_tertiary1_forecasts_texts"):
-            sql = """
-                UPDATE tbl_tertiary1_forecasts_texts SET forecast_text = :t, updated_at = now()
+        if texts_have_updated_at(conn, t["texts_table"]):
+            sql = f"""
+                UPDATE {t['texts_table']} SET forecast_text = :t, updated_at = now()
                 WHERE forecast_id = :fid
                 RETURNING forecast_id, updated_at
                 """
         else:
-            sql = """
-                UPDATE tbl_tertiary1_forecasts_texts SET forecast_text = :t
+            sql = f"""
+                UPDATE {t['texts_table']} SET forecast_text = :t
                 WHERE forecast_id = :fid
                 RETURNING forecast_id, NULL AS updated_at
                 """
         row = conn.execute(text(sql), {"t": forecast_text, "fid": fid}).fetchone()
     if row is None:
-        return jsonify({"error": f"No Tertiary I text with forecast_id {fid}"}), 404
+        return jsonify({"error": f"No {t['label']} text with forecast_id {fid}"}), 404
     return jsonify({"ok": True, "forecast_id": row.forecast_id, "text": forecast_text,
                     "updated_label": admin_time_label(row.updated_at)})
 
 
-@app.route("/admin/tertiary1-forecasts/video/finish", methods=["POST"])
-def admin_tertiary1_video_finish():
+def admin_text_video_finish(technique):
     data = request.get_json(silent=True) or {}
     upload_id = str(data.get("upload_id") or "")
     if not UPLOAD_ID_RE.match(upload_id):
@@ -2244,12 +2322,11 @@ def admin_tertiary1_video_finish():
         size = None
     if fid is None or size is None:
         return jsonify({"error": "Invalid forecast_id or size"}), 400
-    return start_video_job(upload_id, size, data.get("file_name"), "tertiary1", fid,
-                           f"Tertiary I text {fid}", moon_video.tertiary1_stem(fid, "square"))
+    return start_video_job(upload_id, size, data.get("file_name"), technique, fid,
+                           f"{TEXT_TECHNIQUES[technique]['label']} text {fid}", text_video_stem(technique, fid))
 
 
-@app.route("/admin/tertiary1-forecasts/video/delete", methods=["POST"])
-def admin_tertiary1_video_delete():
+def admin_text_video_delete(technique):
     """Delete a text's video from R2: square (and portrait, if one was ever stored) .mp4 and .jpg poster."""
     data = request.get_json(silent=True) or {}
     fid = parse_forecast_id(data)
@@ -2258,11 +2335,10 @@ def admin_tertiary1_video_delete():
     problems = [p for p in moon_upload_problems() if not p.startswith("ffmpeg")]
     if problems:
         return jsonify({"error": "R2 is not configured: " + "; ".join(problems)}), 503
-    if video_job_running_for("tertiary1", fid):
+    if video_job_running_for(technique, fid):
         return jsonify({"error": "A video for this card is being uploaded; wait until it is done"}), 409
-    listed = moon_video.list_videos(force=True, name_prefix=moon_video.TERTIARY1_PREFIX) or {}
-    names = [f"{moon_video.tertiary1_stem(fid, shape)}.{ext}"
-             for shape in MOON_VIDEO_SHAPES for ext in ("mp4", "jpg")]
+    listed = moon_video.list_videos(force=True, name_prefix=text_video_prefix(technique)) or {}
+    names = [f"{text_video_stem(technique, fid, shape)}.{ext}" for shape in MOON_VIDEO_SHAPES for ext in ("mp4", "jpg")]
     present = [n for n in names if n in listed]
     if not present:
         return jsonify({"error": f"Text {fid} has no video to delete"}), 404
@@ -2271,9 +2347,22 @@ def admin_tertiary1_video_delete():
     except Exception as exc:
         app.logger.exception("Video delete failed")
         return jsonify({"error": f"Delete failed: {exc}"}), 502
-    moon_video.list_videos(force=True, name_prefix=moon_video.TERTIARY1_PREFIX)
-    return jsonify({"ok": True, "deleted": present, "video": tertiary1_admin_video_info(fid)})
+    moon_video.list_videos(force=True, name_prefix=text_video_prefix(technique))
+    return jsonify({"ok": True, "deleted": present, "video": text_admin_video_info(technique, fid)})
 
+
+# /admin/<slug>-forecasts (+ /save, /video/finish, /video/delete) for each technique; endpoint names such as
+# admin_tertiary1_forecasts are used by the admin menus.
+for _tech in TEXT_TECHNIQUES:
+    _base = f"/admin/{TEXT_TECHNIQUES[_tech]['slug']}-forecasts"
+    app.add_url_rule(_base, f"admin_{_tech}_forecasts",
+                     functools.partial(admin_text_forecasts, _tech))
+    app.add_url_rule(f"{_base}/save", f"admin_save_{_tech}_forecast",
+                     functools.partial(admin_save_text_forecast, _tech), methods=["POST"])
+    app.add_url_rule(f"{_base}/video/finish", f"admin_{_tech}_video_finish",
+                     functools.partial(admin_text_video_finish, _tech), methods=["POST"])
+    app.add_url_rule(f"{_base}/video/delete", f"admin_{_tech}_video_delete",
+                     functools.partial(admin_text_video_delete, _tech), methods=["POST"])
 
 if __name__ == "__main__":
     app.run(debug=True)

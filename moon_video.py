@@ -5,7 +5,8 @@ Used by app.py (upload from /admin/moon-forecasts and /admin/tertiary1-forecasts
 
 File names in the bucket:
     Moon of Transit: house-01-v1-square.mp4 + house-01-v1-square.jpg (poster), ... (version = forecast group)
-    Tertiary I:      tertiary1/text-07-square.mp4 + .jpg (one per forecast text, by forecast_id)
+    Tertiary I, Tertiary II, Secondary: tertiary1/text-07-square.mp4 + .jpg, tertiary2/..., secondary/...
+                     (one per forecast text, by forecast_id)
 
 Environment (R2 → Manage R2 API Tokens → token with Object Read & Write on the bucket):
     R2_ACCOUNT_ID         Cloudflare account id (the S3 endpoint is https://<id>.r2.cloudflarestorage.com)
@@ -33,15 +34,15 @@ LIST_TTL = 60  # seconds the bucket listing is cached in each worker
 
 
 MOON_PREFIX = "house-"
-TERTIARY1_PREFIX = "tertiary1/"
 
 
 def video_stem(house, version, shape="square"):
     return f"{MOON_PREFIX}{int(house):02d}-v{int(version)}-{shape}"
 
 
-def tertiary1_stem(forecast_id, shape="square"):
-    return f"{TERTIARY1_PREFIX}text-{int(forecast_id):02d}-{shape}"
+def text_stem(folder, forecast_id, shape="square"):
+    """Video of one forecast text of a technique, e.g. tertiary1/text-07-square."""
+    return f"{folder}/text-{int(forecast_id):02d}-{shape}"
 
 
 # ── ffmpeg ────────────────────────────────────────────────────────────────────
@@ -176,7 +177,7 @@ _listing_lock = threading.Lock()
 
 def list_videos(force=False, name_prefix=MOON_PREFIX):
     """{file name: last-modified unix time} of the files in the bucket whose name starts with name_prefix
-    (house-* = Moon of Transit, tertiary1/ = Tertiary I), cached LIST_TTL seconds.
+    (house-* = Moon of Transit, tertiary1/ = Tertiary I, ...), cached LIST_TTL seconds.
     None when R2 is not configured or the bucket cannot be read (the caller falls back to fixed names)."""
     if r2_config() is None:
         return None
@@ -193,7 +194,7 @@ def list_videos(force=False, name_prefix=MOON_PREFIX):
                 for obj in page.get("Contents", []):
                     files[obj["Key"][len(cfg["prefix"]):]] = int(obj["LastModified"].timestamp())
             # An empty Moon listing most likely means a wrong bucket or prefix: do not hide every video because
-            # of it. Tertiary I starts with no videos, so an empty listing there is just "none yet".
+            # of it. A text technique starts with no videos, so an empty listing there is just "none yet".
             listing["files"] = files if (files or name_prefix != MOON_PREFIX) else None
         except Exception as exc:
             print(f"R2 listing failed: {exc}")  # the last good listing (if any) is kept

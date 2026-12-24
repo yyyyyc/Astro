@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
-  <title>Tertiary I Forecasts — Admin</title>
+  <title>{{ tech.label }} Forecasts — Admin</title>
   <style>
     * { box-sizing: border-box; }
     body { font-family: 'Segoe UI', sans-serif; background: #0f0f1e; color: #e0e0f0; margin: 0; padding: 1.5rem; }
@@ -69,17 +69,20 @@
   </style>
 </head>
 <body>
-  <nav><a href="{{ url_for('admin_subscribers') }}">Landing subscribers</a><a href="{{ url_for('admin_recipients') }}">Test recipients</a><a href="{{ url_for('admin_moon_forecasts') }}">Moon forecasts</a><a href="{{ url_for('admin_tertiary1_forecasts') }}">Tertiary I forecasts</a><a href="/lp/moon">Landing page</a></nav>
-  <h1>&#9790; Tertiary I forecasts</h1>
-  <p class="sub">The 360 sign + degree results of Tertiary I share {{ text_count }} texts.
-    Each card is one text (<code>tbl_tertiary1_forecasts_texts</code>, by <code>forecast_id</code>) and lists the signs
-    and degrees that use it. Edit a text and press <b>Save</b>: the change is live at once on the main page
+  <nav><a href="{{ url_for('admin_subscribers') }}">Landing subscribers</a><a href="{{ url_for('admin_recipients') }}">Test recipients</a><a href="{{ url_for('admin_moon_forecasts') }}">Moon forecasts</a><a href="{{ url_for('admin_tertiary1_forecasts') }}">Tertiary I forecasts</a><a href="{{ url_for('admin_tertiary2_forecasts') }}">Tertiary II forecasts</a><a href="{{ url_for('admin_secondary_forecasts') }}">Secondary forecasts</a><a href="/lp/moon">Landing page</a></nav>
+  <h1>&#9790; {{ tech.label }} forecasts</h1>
+  <p class="sub">The 360 sign + degree results of {{ tech.label }} share {{ text_count }} texts.
+    Each card is one text (<code>{{ tech.texts_table }}</code>, by <code>forecast_id</code>) and lists the signs
+    and degrees that use it. Edit a text and press <b>Save</b>: the change is live at once on {{ tech.page }}
     <b>for every sign and degree listed on the card</b>. Which sign + degree uses which text is not changed here.</p>
   <p class="sub"><b>Upload square video</b> takes the raw 1:1 export, shrinks it (720&times;720, H.264) on the server,
-    makes the poster frame and stores both in the Cloudflare R2 bucket as <code>tertiary1/text-NN-square.mp4</code>
-    (NN = the card's forecast_id). The main page shows it under the Tertiary I forecast within a minute.
+    makes the poster frame and stores both in the Cloudflare R2 bucket as <code>{{ tech.video_folder }}/text-NN-square.mp4</code>
+    (NN = the card's forecast_id). It is shown on {{ tech.shown_on }} within a minute.
     <b>Delete video</b> removes it (and its poster) from R2. Only one video is processed at a time, also across the
     Moon forecasts page. Dates are Israel time.</p>
+  {% if not has_updated_at %}
+  <div class="notice">Text dates are not recorded yet: run <code>{{ tech.sql_file }}</code> once in the Supabase SQL editor.</div>
+  {% endif %}
   {% if upload_problems %}
   <div class="notice">Video upload is off: {{ upload_problems | join('; ') }}.</div>
   {% endif %}
@@ -98,11 +101,8 @@
 
   {% for name, cards in sections %}
   <section class="group" id="group-{{ name | lower }}">
-    <h2>{{ name }} signs
-      {% if name == 'Cardinal' %}<span class="sub">(Aries, Cancer, Libra, Capricorn)</span>
-      {% elif name == 'Fixed' %}<span class="sub">(Taurus, Leo, Scorpio, Aquarius)</span>
-      {% elif name == 'Mutable' %}<span class="sub">(Gemini, Virgo, Sagittarius, Pisces)</span>
-      {% elif name == 'Unused' %}<span class="sub">(texts no sign + degree uses)</span>{% endif %}
+    <h2>{{ name }}{% if name in section_notes %} signs <span class="sub">({{ section_notes[name] }})</span>{% endif %}
+      {% if name == 'Unused' %}<span class="sub">(texts no sign + degree uses)</span>{% endif %}
     </h2>
     <div class="cards">
       {% for c in cards %}
@@ -110,6 +110,7 @@
         <h3>Text {{ c.forecast_id }}
           <span class="tag">forecast_id {{ c.forecast_id }}</span>
           <span class="tag">{{ c.use_count }} result{{ '' if c.use_count == 1 else 's' }}</span>
+          {% if c.mixed %}<span class="tag warn" title="Also used by signs outside this group">Mixed</span>{% endif %}
           <span class="tag" data-vtag></span>
           {% if not c.has_text_row %}<span class="tag warn">no text row</span>{% elif not c.text %}<span class="tag warn">no text</span>{% endif %}
         </h3>
@@ -210,7 +211,7 @@
           setStatus('Saving…');
           let r, data;
           try {
-            r = await fetch('{{ url_for("admin_save_tertiary1_forecast") }}', {
+            r = await fetch({{ urls.save | tojson }}, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ forecast_id: card.dataset.fid, text: ta.value }),
@@ -270,7 +271,7 @@
           const video = document.createElement('video');
           video.controls = true; video.playsInline = true; video.preload = 'none'; video.src = v.square;
           if (v.poster) video.poster = v.poster;
-          video.setAttribute('aria-label', `Tertiary I text ${card.dataset.fid} video`);
+          video.setAttribute('aria-label', `{{ tech.label }} text ${card.dataset.fid} video`);
           player.appendChild(video);
         } else {
           player.innerHTML = '<div class="none">No video</div>';
@@ -310,7 +311,7 @@
           if (file.size > MAX_BYTES) { setStatus(`The file is larger than {{ max_upload_mb }} MB`, 'err'); return; }
           const target = card._video.target;
           const what = card._video.own ? `Replace ${target} with "${file.name}"?` : `Upload "${file.name}" as ${target}?`;
-          if (!confirm(`${what}\nIt goes live on the main page for every sign + degree that uses text ${fid}.`)) return;
+          if (!confirm(`${what}\nIt goes live on {{ tech.page }} for every sign + degree that uses text ${fid}.`)) return;
 
           btn.disabled = del.disabled = true;
           uploading++;
@@ -321,7 +322,7 @@
               setBar(offset / file.size);
               await sendChunk(id, offset, file.slice(offset, offset + CHUNK));
             }
-            await postJSON('{{ url_for("admin_tertiary1_video_finish") }}', {
+            await postJSON({{ urls.finish | tojson }}, {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ upload_id: id, forecast_id: fid, size: file.size, file_name: file.name }),
             });
@@ -352,11 +353,11 @@
         });
 
         del.addEventListener('click', async () => {
-          if (!confirm(`Delete the video of text ${fid} (and its poster) from R2?\nThe main page then shows this forecast without a video.\nThis cannot be undone.`)) return;
+          if (!confirm(`Delete the video of text ${fid} (and its poster) from R2?\n{{ tech.page | capitalize }} then shows this forecast without a video.\nThis cannot be undone.`)) return;
           btn.disabled = del.disabled = true;
           setStatus('Deleting…');
           try {
-            const data = await postJSON('{{ url_for("admin_tertiary1_video_delete") }}', {
+            const data = await postJSON({{ urls.delete | tojson }}, {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ forecast_id: fid }),
             });

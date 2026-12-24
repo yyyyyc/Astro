@@ -584,7 +584,7 @@
       panel.innerHTML = `
         <div class="forecast-title">${data.sign} ${data.degree}° &mdash; ${tertiaryLabel}</div>
         <div>${data.forecast_text}</div>`;
-      // Tertiary I: the text's video (uploaded on /admin/tertiary1-forecasts), when it has one
+      // The text's video (uploaded on /admin/tertiary1-forecasts or /admin/tertiary2-forecasts), when it has one
       if (data.video && data.video.square) {
         const video = document.createElement('video');
         video.className = 'forecast-video';

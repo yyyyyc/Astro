@@ -13,8 +13,10 @@ public.tbl_secondary_progression_forecasts
   forecast_id integer    NULL
 
 public.tbl_secondary_progression_forecasts_texts
-  forecast_id   integer  NOT NULL PRIMARY KEY
-  forecast_text text     NULL
+  forecast_id   integer     NOT NULL PRIMARY KEY
+  forecast_text text        NULL       -- edited on /admin/secondary-forecasts (UPDATE only)
+  updated_at    timestamptz NULL       -- last save from /admin/secondary-forecasts
+                                       -- (docs/sql/2026-12-24_tertiary2_secondary_texts_updated_at.sql)
 
 public.tbl_tertiary1_forecasts
   id          bigint     NOT NULL PRIMARY KEY
@@ -37,8 +39,10 @@ public.tbl_tertiary2_forecasts
   forecast_id integer    NOT NULL
 
 public.tbl_tertiary2_forecasts_texts
-  forecast_id   integer  NOT NULL PRIMARY KEY
-  forecast_text text     NOT NULL
+  forecast_id   integer     NOT NULL PRIMARY KEY
+  forecast_text text        NOT NULL   -- edited on /admin/tertiary2-forecasts (UPDATE only)
+  updated_at    timestamptz NULL       -- last save from /admin/tertiary2-forecasts
+                                       -- (docs/sql/2026-12-24_tertiary2_secondary_texts_updated_at.sql)
 
 public.tbl_moon_of_transit_daily_forecasts
   id             bigint  NOT NULL PRIMARY KEY
