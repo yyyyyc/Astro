@@ -32,6 +32,7 @@ It answers four questions, plus a Hebrew landing page for ad campaigns:
 | Moon of Transit (landing) | `/lp/moon` | Same as Moon of Transit, as a short guided funnel in Hebrew for visitors from ads (e.g. Facebook) | ✅ |
 | Landing subscribers admin | `/admin/subscribers` | View and edit landing page subscribers and their e-mail log | ✅ |
 | Moon forecasts admin | `/admin/moon-forecasts` | See the video and edit the text of every Moon of Transit house + group; upload a new square video (compressed on the server, stored in Cloudflare R2) | ✅ |
+| Tertiary I forecasts admin | `/admin/tertiary1-forecasts` | See the video and edit each of the 29 Tertiary I texts (each shared by many sign + degree results); upload or delete a square video per text | ✅ |
 | Scheduled e-mails (test) | Render Cron Job + `/admin/recipients` | Sends the current Moon of Transit forecast by e-mail to test recipients on the days and times they chose | ✅ |
 | Forecast update e-mails | Render Cron Job + `/lp/moon/unsubscribe/…` | Sends a confirmation e-mail right after sign-up (double opt-in), then sends confirmed landing page subscribers their own forecast once per Moon sign; off until `LANDING_WELCOME` / `LANDING_UPDATES` are set | ✅ |
 
@@ -52,6 +53,10 @@ password-protected admin page (2.5).
    then two results: the **Tertiary I** Moon and the **Tertiary II** Moon. Each shows the sign, the
    degree with minutes and seconds, and the "progressed chart date" it was calculated for.
 5. The user **clicks a Moon row** to see the forecast text for that result.
+6. **Tertiary I video** ✅: when the text of that result has a video (uploaded on `/admin/tertiary1-forecasts`,
+   2.8), it is shown under the text, square, with its poster; it does not play by itself. `/forecast/tertiary1`
+   returns it as `video` (`null` when there is none, or when R2 cannot be read; the text is still shown).
+   Tertiary II has no videos.
 
 ### 2.2 Secondary Progression
 
@@ -197,15 +202,15 @@ house, with jump links to each house.
 5. **Upload square video (vG)** ✅ on every card: the owner picks the raw 1:1 export; after a confirmation it
    is stored as `house-HH-vG-square.mp4` + `.jpg` poster, where G = the card's group (an existing file of that
    name is replaced). Steps:
-   - The browser sends the file in 4 MB chunks (`POST /admin/moon-forecasts/video/chunk`), so no request is
+   - The browser sends the file in 4 MB chunks (`POST /admin/video/chunk`, shared with 2.8), so no request is
      large or long (no Cloudflare request size limit, no worker timeout); a failed chunk is retried. At most 2 GB.
    - `POST /admin/moon-forecasts/video/finish` starts one background job on the server: the video is
      compressed exactly as by `prepare_moon_videos.py` (`moon_video.py`: 720×720, H.264 CRF 28 "slow",
      AAC 96k, fast start; `MOON_VIDEO_FFMPEG_THREADS`, default 2), a poster is taken from second 1, and both
      files are uploaded to the Cloudflare R2 bucket (poster first). ffmpeg comes from the `imageio-ffmpeg` package.
-   - The page polls `GET /admin/moon-forecasts/video/status/<id>` and shows a progress bar
+   - The page polls `GET /admin/video/status/<id>` (shared with 2.8) and shows a progress bar
      (uploading → shrinking % → saving to R2); when done, the card plays the new video.
-   - Only one video is processed at a time; a second one is refused until the first is done. A job with no
+   - Only one video is processed at a time, across this page and 2.8; a second one is refused until the first is done. A job with no
      news for 20 minutes (e.g. the server restarted) is reported as stopped. Temp files are deleted after
      the job; leftovers older than a day are swept.
    - The upload button is off, with the reason shown, when an `R2_*` setting, `MOON_VIDEO_BASE_URL` or ffmpeg
@@ -222,6 +227,39 @@ house, with jump links to each house.
    - **Text:** `updated_at` of `tbl_moon_of_transit_daily_forecasts_texts`, set to `now()` by **Save**. Texts
      last saved before this column was added (2026-12-22) show "not recorded". Before the column exists the
      page works without text dates.
+
+### 2.8 Tertiary I forecasts admin (`/admin/tertiary1-forecasts`) ✅
+
+An English page for the site owner, with the same login and protections as 2.5, in the same style as 2.7.
+The 360 rows of `tbl_tertiary1_forecasts` (sign × degree) share 29 texts (section 6), so **a card is one text**
+(`forecast_id` of `tbl_tertiary1_forecasts_texts`), not one sign + degree.
+
+1. **Grouping:** cards are grouped by the signs that use them: **Cardinal** (Aries, Cancer, Libra, Capricorn:
+   texts 1–9), **Fixed** (Taurus, Leo, Scorpio, Aquarius: 10–19), **Mutable** (Gemini, Virgo, Sagittarius,
+   Pisces: 20–29), with jump links. The grouping is worked out from the data, not fixed in code (a text used
+   by signs of more than one group would be shown under "Mixed", one used by none under "Unused").
+2. **Used by:** each card lists the signs and degrees that use the text, e.g. "Aries, Cancer, Libra, Capricorn:
+   1°, 10°, 19°, 28°", and how many results that is. A **Find** box in the jump bar takes a sign + degree and
+   scrolls to the card of the text it uses.
+3. **Text:** editable Hebrew (right to left) box. **Save** (or Ctrl+S) updates that `forecast_id` in
+   `tbl_tertiary1_forecasts_texts`, and the change is live at once on the main page **for every sign + degree
+   listed on the card**. Only existing text rows are updated: the page never creates texts and never changes
+   which sign + degree uses which text. Same rules as 2.7: line breaks kept, ends trimmed, an empty text
+   refused, at most 20,000 characters; **Undo changes**, unsaved cards marked, warning before leaving. Not
+   logged; no history of earlier texts.
+4. **Upload square video** ✅: same steps as 2.7 item 5 (4 MB chunks, server compression to 720×720, poster,
+   R2, progress bar, one video at a time across both pages). The file is stored as
+   `tertiary1/text-NN-square.mp4` + `.jpg` poster (NN = forecast_id, two digits), in the same bucket and
+   prefix as the Moon videos; an existing file of that name is replaced. Only the square shape is used.
+   Finish: `POST /admin/tertiary1-forecasts/video/finish`.
+5. **Delete video** ✅ appears only on a card that has a video. After a confirmation,
+   `POST /admin/tertiary1-forecasts/video/delete` removes its `.mp4` and `.jpg` from R2 (and a portrait file,
+   if one was ever stored). The main page then shows that forecast without a video. Refused while a video for
+   that card is being uploaded. Not logged; cannot be undone.
+6. **Last updated labels** ✅ (Israel time): video = upload time of the file in R2; text = `updated_at` of
+   `tbl_tertiary1_forecasts_texts`, set to `now()` by **Save** (added by
+   `docs/sql/2026-12-24_tertiary1_texts_updated_at.sql`; before it is run the page works without text dates,
+   and texts not saved since show "not recorded").
 
 ## 3. Required user inputs
 
@@ -518,8 +556,10 @@ Rules:
 
 ## 7. Database interactions ✅
 
-- **Forecast texts are read-only.** The site never inserts, updates or deletes them, and stores nothing
-  about users' calculations. The date of birth is not stored on the server (the landing page keeps it only in
+- **Forecast texts are read-only for visitors.** Only the admin pages change them: `/admin/moon-forecasts`
+  (2.7) saves Moon of Transit texts, and `/admin/tertiary1-forecasts` (2.8) updates existing Tertiary I texts
+  (it never inserts texts or changes the sign + degree mapping). Tertiary II and Secondary texts are never
+  changed. The site stores nothing about users' calculations. The date of birth is not stored on the server (the landing page keeps it only in
   the visitor's own browser; see 2.4).
 - **Landing page e-mails** ✅. Each valid address is saved once, in lower
   case, with the time it was first entered, in `tbl_landing_emails`, together with the visitor's **Sun sign**
@@ -643,6 +683,7 @@ audio files are not used.
 | ירח בטרנזיט (עמוד נחיתה) | `/lp/moon` | כמו ירח בטרנזיט, כתהליך קצר ומודרך בעברית למבקרים שמגיעים ממודעות (למשל פייסבוק) | ✅ |
 | ניהול הנרשמים בעמוד הנחיתה | `/admin/subscribers` | צפייה ועריכה של הנרשמים בעמוד הנחיתה ושל יומן המיילים שלהם | ✅ |
 | ניהול תחזיות הירח | `/admin/moon-forecasts` | צפייה בסרטון ועריכת הטקסט של כל בית + קבוצה בירח בטרנזיט; העלאת סרטון ריבועי חדש (נדחס בשרת ונשמר ב-Cloudflare R2) | ✅ |
+| ניהול תחזיות Tertiary I | `/admin/tertiary1-forecasts` | צפייה בסרטון ועריכה של כל אחד מ-29 הטקסטים של Tertiary I (כל טקסט משותף לתוצאות רבות של מזל + מעלה); העלאה או מחיקה של סרטון ריבועי לכל טקסט | ✅ |
 | מיילים מתוזמנים (בדיקה) | Render Cron Job + ‏`/admin/recipients` | שולח במייל את תחזית הירח בטרנזיט הנוכחית לנמעני בדיקה בימים ובשעות שבחרו | ✅ |
 | מיילי עדכון תחזית | Render Cron Job + ‏`/lp/moon/unsubscribe/…` | שולח מייל אישור מיד אחרי ההרשמה (אישור כפול), ואחר כך שולח לנרשמים שאישרו את התחזית האישית שלהם פעם אחת בכל מזל של הירח; כבוי עד שמגדירים `LANDING_WELCOME` / ‏`LANDING_UPDATES` | ✅ |
 
@@ -663,6 +704,9 @@ audio files are not used.
    שתי תוצאות: הירח של **Tertiary I** והירח של **Tertiary II**. בכל אחת מוצגים המזל, המעלה עם
    הדקות והשניות, ו"תאריך המפה המתקדמת" שעבורו בוצע החישוב.
 5. המשתמש **לוחץ על שורת הירח** כדי לראות את טקסט התחזית של אותה תוצאה.
+6. **סרטון Tertiary I** ✅: כשלטקסט של התוצאה יש סרטון (שהועלה ב-`/admin/tertiary1-forecasts`, ‏2.8), הוא מוצג
+   מתחת לטקסט, ריבועי, עם תמונת הפוסטר; הוא אינו מתנגן מעצמו. ‏`/forecast/tertiary1` מחזיר אותו בשדה `video`
+   (`null` כשאין סרטון, או כשאי אפשר לקרוא את R2; הטקסט מוצג בכל מקרה). ל-Tertiary II אין סרטונים.
 
 ### 2.2 פרוגרסיה סקנדרית
 
@@ -791,15 +835,15 @@ audio files are not used.
    היסטוריה של טקסטים קודמים.
 5. **Upload square video (vG)** ✅ בכל כרטיס: בעל האתר בוחר את קובץ ה-1:1 הגולמי; אחרי אישור הוא נשמר בשם
    `house-HH-vG-square.mp4` + פוסטר `.jpg`, כאשר G = הקבוצה של הכרטיס (קובץ קיים באותו שם מוחלף). השלבים:
-   - הדפדפן שולח את הקובץ בחלקים של 4MB ‏(`POST /admin/moon-forecasts/video/chunk`), כך שאף בקשה אינה גדולה
+   - הדפדפן שולח את הקובץ בחלקים של 4MB ‏(`POST /admin/video/chunk`, משותף עם 2.8), כך שאף בקשה אינה גדולה
      או ארוכה (אין מגבלת גודל בקשה של Cloudflare ואין timeout של ה-worker); חלק שנכשל נשלח שוב. עד 2GB.
    - `POST /admin/moon-forecasts/video/finish` מפעיל עבודת רקע אחת בשרת: הסרטון נדחס בדיוק כמו ב-
      `prepare_moon_videos.py` ‏(`moon_video.py`: ‏720×720, H.264 CRF 28 "slow", ‏AAC 96k, התחלה מהירה;
      `MOON_VIDEO_FFMPEG_THREADS`, ברירת מחדל 2), נלקח פוסטר מהשנייה הראשונה, ושני הקבצים מועלים ל-bucket
      ב-Cloudflare R2 (הפוסטר קודם). ffmpeg מגיע מהחבילה `imageio-ffmpeg`.
-   - העמוד בודק את `GET /admin/moon-forecasts/video/status/<id>` ומציג פס התקדמות
+   - העמוד בודק את `GET /admin/video/status/<id>` (משותף עם 2.8) ומציג פס התקדמות
      (העלאה ← דחיסה % ← שמירה ב-R2); בסיום הכרטיס מנגן את הסרטון החדש.
-   - רק סרטון אחד מעובד בכל פעם; סרטון נוסף נדחה עד שהראשון מסתיים. עבודה בלי עדכון 20 דקות (למשל אחרי
+   - רק סרטון אחד מעובד בכל פעם, בעמוד זה וב-2.8 יחד; סרטון נוסף נדחה עד שהראשון מסתיים. עבודה בלי עדכון 20 דקות (למשל אחרי
      הפעלה מחדש של השרת) מדווחת כעצרה. הקבצים הזמניים נמחקים בסוף העבודה; שאריות בנות יותר מיום נמחקות.
    - כפתור ההעלאה כבוי, עם הסיבה, כשחסרה הגדרת `R2_*`, ‏`MOON_VIDEO_BASE_URL` או ffmpeg. ההעלאות אינן נרשמות
      ביומן; הקובץ שהוחלף אינו נשמר.
@@ -814,6 +858,36 @@ audio files are not used.
    - **טקסט:** `updated_at` בטבלה `tbl_moon_of_transit_daily_forecasts_texts`, שמקבל `now()` בלחיצה על **Save**.
      טקסטים שנשמרו לאחרונה לפני הוספת העמודה (22/12/2026) מוצגים כ-"not recorded". לפני שהעמודה קיימת העמוד
      עובד בלי תאריכי טקסט.
+
+### 2.8 ניהול תחזיות Tertiary I ‏(`/admin/tertiary1-forecasts`) ✅
+
+עמוד באנגלית לבעל האתר, עם אותה התחברות ואותן הגנות כמו ב-2.5, באותו סגנון כמו 2.7.
+360 השורות של `tbl_tertiary1_forecasts` (מזל × מעלה) חולקות 29 טקסטים (סעיף 6), ולכן **כל כרטיס הוא טקסט אחד**
+(`forecast_id` של `tbl_tertiary1_forecasts_texts`), ולא מזל + מעלה אחד.
+
+1. **קיבוץ:** הכרטיסים מקובצים לפי המזלות שמשתמשים בהם: **Cardinal** (טלה, סרטן, מאזניים, גדי: טקסטים 1–9),
+   **Fixed** (שור, אריה, עקרב, דלי: ‏10–19), **Mutable** (תאומים, בתולה, קשת, דגים: ‏20–29), עם קישורי קפיצה.
+   הקיבוץ מחושב מהנתונים ואינו קבוע בקוד (טקסט שמשמש מזלות מיותר מקבוצה אחת יוצג תחת "Mixed", וטקסט שאף מזל
+   אינו משתמש בו תחת "Unused").
+2. **Used by:** בכל כרטיס מפורטים המזלות והמעלות שמשתמשים בטקסט, למשל "Aries, Cancer, Libra, Capricorn: 1°,
+   10°, 19°, 28°", וכמה תוצאות זה. תיבת **Find** בשורת הקפיצה מקבלת מזל + מעלה וגוללת אל הכרטיס של הטקסט
+   שלהם.
+3. **טקסט:** תיבה ניתנת לעריכה בעברית (מימין לשמאל). **Save** (או Ctrl+S) מעדכן את אותו `forecast_id`
+   ב-`tbl_tertiary1_forecasts_texts`, והשינוי מופיע מיד בעמוד הראשי **בכל מזל + מעלה שמפורטים בכרטיס**. רק
+   שורות טקסט קיימות מתעדכנות: העמוד לעולם אינו יוצר טקסטים ואינו משנה איזה מזל + מעלה משתמש באיזה טקסט.
+   אותם כללים כמו ב-2.7: ירידות שורה נשמרות, רווחים בקצוות מוסרים, טקסט ריק נדחה, לכל היותר 20,000 תווים;
+   **Undo changes**, סימון כרטיסים שלא נשמרו, אזהרה לפני יציאה. לא נרשם ביומן; אין היסטוריה של טקסטים קודמים.
+4. **Upload square video** ✅: אותם שלבים כמו ב-2.7 סעיף 5 (חלקים של 4MB, דחיסה בשרת ל-720×720, פוסטר, R2, פס
+   התקדמות, סרטון אחד בכל פעם בשני העמודים יחד). הקובץ נשמר בשם `tertiary1/text-NN-square.mp4` + פוסטר `.jpg`
+   (NN = ‏forecast_id, שתי ספרות), באותו bucket ובאותה תיקייה כמו סרטוני הירח; קובץ קיים באותו שם מוחלף.
+   משתמשים רק בצורה הריבועית. סיום: `POST /admin/tertiary1-forecasts/video/finish`.
+5. **Delete video** ✅ מופיע רק בכרטיס שיש לו סרטון. אחרי אישור, `POST /admin/tertiary1-forecasts/video/delete`
+   מוחק מ-R2 את קובצי ה-`.mp4` וה-`.jpg` שלו (וגם קובץ אנכי, אם נשמר אי פעם). העמוד הראשי מציג אז את התחזית
+   בלי סרטון. נדחה בזמן שסרטון לאותו כרטיס בהעלאה. לא נרשם ביומן; אי אפשר לבטל.
+6. **תוויות "עודכן לאחרונה"** ✅ (שעון ישראל): סרטון = זמן ההעלאה של הקובץ ב-R2; טקסט = `updated_at`
+   בטבלה `tbl_tertiary1_forecasts_texts`, שמקבל `now()` בלחיצה על **Save** (נוסף על ידי
+   `docs/sql/2026-12-24_tertiary1_texts_updated_at.sql`; לפני שהוא מורץ העמוד עובד בלי תאריכי טקסט, וטקסטים
+   שלא נשמרו מאז מוצגים כ-"not recorded").
 
 ## 3. קלט נדרש מהמשתמש
 
@@ -1090,8 +1164,10 @@ audio files are not used.
 
 ## 7. עבודה מול מסד הנתונים ✅
 
-- **טקסטי התחזית לקריאה בלבד.** האתר לעולם אינו מוסיף, מעדכן או מוחק אותם, ואינו שומר דבר על החישובים
-  של המשתמשים. תאריך הלידה אינו נשמר בשרת (עמוד הנחיתה שומר אותו רק בדפדפן של המבקר; ראו 2.4).
+- **טקסטי התחזית לקריאה בלבד עבור המבקרים.** רק עמודי הניהול משנים אותם: `/admin/moon-forecasts` ‏(2.7) שומר
+  טקסטים של הירח בטרנזיט, ו-`/admin/tertiary1-forecasts` ‏(2.8) מעדכן טקסטים קיימים של Tertiary I (הוא לעולם
+  אינו מוסיף טקסטים ואינו משנה את המיפוי של מזל + מעלה). טקסטי Tertiary II והסקנדרית לעולם אינם משתנים. האתר
+  אינו שומר דבר על החישובים של המשתמשים. תאריך הלידה אינו נשמר בשרת (עמוד הנחיתה שומר אותו רק בדפדפן של המבקר; ראו 2.4).
 - **כתובות המייל מעמוד הנחיתה** ✅. כל כתובת תקינה נשמרת פעם אחת, באותיות
   קטנות, עם מועד ההזנה הראשון, בטבלה `tbl_landing_emails`, יחד עם **מזל השמש** של המבקר (`sun_sign`, לצורך
   מיילי העדכון האישיים שבסעיף 5.8; כל עוד הנרשם פעיל ומאושר, הרשמה מאוחרת יותר אינה משנה אותו, כך שהרשמה במכשיר

@@ -321,6 +321,8 @@
     }
 
     .forecast-panel .forecast-title { color: var(--accent2); font-weight: 600; margin-bottom: 0.4rem; }
+    .forecast-panel .forecast-video { display: block; width: 100%; max-width: 420px; aspect-ratio: 1;
+                                      background: #000; border-radius: 6px; margin-top: 0.8rem; }
   </style>
 </head>
 <body>
@@ -582,6 +584,16 @@
       panel.innerHTML = `
         <div class="forecast-title">${data.sign} ${data.degree}° &mdash; ${tertiaryLabel}</div>
         <div>${data.forecast_text}</div>`;
+      // Tertiary I: the text's video (uploaded on /admin/tertiary1-forecasts), when it has one
+      if (data.video && data.video.square) {
+        const video = document.createElement('video');
+        video.className = 'forecast-video';
+        video.controls = true; video.playsInline = true; video.preload = 'none';
+        video.src = data.video.square;
+        if (data.video.poster) video.poster = data.video.poster;
+        video.setAttribute('aria-label', `${tertiaryLabel} forecast video`);
+        panel.appendChild(video);
+      }
     } catch (err) {
       panel.innerHTML = `<span style="color:#fca5a5;">Network error: ${err.message}</span>`;
     }

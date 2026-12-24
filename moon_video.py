@@ -1,9 +1,11 @@
-"""Moon of Transit forecast videos: compression (ffmpeg) and storage in a Cloudflare R2 bucket.
+"""Forecast videos: compression (ffmpeg) and storage in a Cloudflare R2 bucket.
 
-Used by app.py (upload from /admin/moon-forecasts) and by prepare_moon_videos.py (local batch), so both
-shrink a video the same way.
+Used by app.py (upload from /admin/moon-forecasts and /admin/tertiary1-forecasts) and by prepare_moon_videos.py
+(local batch), so both shrink a video the same way.
 
-File names in the bucket: house-01-v1-square.mp4 + house-01-v1-square.jpg (poster), ... (version = forecast group).
+File names in the bucket:
+    Moon of Transit: house-01-v1-square.mp4 + house-01-v1-square.jpg (poster), ... (version = forecast group)
+    Tertiary I:      tertiary1/text-07-square.mp4 + .jpg (one per forecast text, by forecast_id)
 
 Environment (R2 → Manage R2 API Tokens → token with Object Read & Write on the bucket):
     R2_ACCOUNT_ID         Cloudflare account id (the S3 endpoint is https://<id>.r2.cloudflarestorage.com)
@@ -30,8 +32,16 @@ CACHE_CONTROL = "public, max-age=86400"  # URLs carry ?v=<upload time>, so a rep
 LIST_TTL = 60  # seconds the bucket listing is cached in each worker
 
 
+MOON_PREFIX = "house-"
+TERTIARY1_PREFIX = "tertiary1/"
+
+
 def video_stem(house, version, shape="square"):
-    return f"house-{int(house):02d}-v{int(version)}-{shape}"
+    return f"{MOON_PREFIX}{int(house):02d}-v{int(version)}-{shape}"
+
+
+def tertiary1_stem(forecast_id, shape="square"):
+    return f"{TERTIARY1_PREFIX}text-{int(forecast_id):02d}-{shape}"
 
 
 # ── ffmpeg ────────────────────────────────────────────────────────────────────
@@ -160,29 +170,32 @@ def delete(names):
         raise RuntimeError("; ".join(f"{e.get('Key')}: {e.get('Message')}" for e in result["Errors"]))
 
 
-_listing = {"at": 0.0, "files": None}
+_listings = {}  # name prefix -> {"at": unix time, "files": {...} or None}
 _listing_lock = threading.Lock()
 
 
-def list_videos(force=False):
-    """{file name: last-modified unix time} of the house-* files in the bucket, cached LIST_TTL seconds.
+def list_videos(force=False, name_prefix=MOON_PREFIX):
+    """{file name: last-modified unix time} of the files in the bucket whose name starts with name_prefix
+    (house-* = Moon of Transit, tertiary1/ = Tertiary I), cached LIST_TTL seconds.
     None when R2 is not configured or the bucket cannot be read (the caller falls back to fixed names)."""
     if r2_config() is None:
         return None
     with _listing_lock:
-        if not force and time.time() - _listing["at"] < LIST_TTL:
-            return _listing["files"]
+        listing = _listings.setdefault(name_prefix, {"at": 0.0, "files": None})
+        if not force and time.time() - listing["at"] < LIST_TTL:
+            return listing["files"]
         cfg = r2_config()
         try:
             files = {}
             pages = _r2().get_paginator("list_objects_v2").paginate(
-                Bucket=cfg["R2_BUCKET"], Prefix=cfg["prefix"] + "house-")
+                Bucket=cfg["R2_BUCKET"], Prefix=cfg["prefix"] + name_prefix)
             for page in pages:
                 for obj in page.get("Contents", []):
                     files[obj["Key"][len(cfg["prefix"]):]] = int(obj["LastModified"].timestamp())
-            # An empty listing most likely means a wrong bucket or prefix: do not hide every video because of it
-            _listing["files"] = files or None
+            # An empty Moon listing most likely means a wrong bucket or prefix: do not hide every video because
+            # of it. Tertiary I starts with no videos, so an empty listing there is just "none yet".
+            listing["files"] = files if (files or name_prefix != MOON_PREFIX) else None
         except Exception as exc:
             print(f"R2 listing failed: {exc}")  # the last good listing (if any) is kept
-        _listing["at"] = time.time()  # also after a failure, so a broken bucket is not asked on every request
-        return _listing["files"]
+        listing["at"] = time.time()  # also after a failure, so a broken bucket is not asked on every request
+        return listing["files"]

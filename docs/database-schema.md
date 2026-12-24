@@ -23,8 +23,11 @@ public.tbl_tertiary1_forecasts
   forecast_id integer    NOT NULL
 
 public.tbl_tertiary1_forecasts_texts
-  forecast_id   integer  NOT NULL PRIMARY KEY
-  forecast_text text     NOT NULL
+  forecast_id   integer     NOT NULL PRIMARY KEY
+  forecast_text text        NOT NULL   -- edited on /admin/tertiary1-forecasts (UPDATE only; one text serves many
+                                       -- sign + degree rows of tbl_tertiary1_forecasts)
+  updated_at    timestamptz NULL       -- last save from /admin/tertiary1-forecasts; NULL = not saved there since the
+                                       -- column was added (docs/sql/2026-12-24_tertiary1_texts_updated_at.sql)
 
 public.tbl_tertiary2_forecasts
   id          bigint     NOT NULL PRIMARY KEY

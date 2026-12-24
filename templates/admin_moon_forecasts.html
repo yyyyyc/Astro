@@ -59,7 +59,7 @@
   </style>
 </head>
 <body>
-  <nav><a href="{{ url_for('admin_subscribers') }}">Landing subscribers</a><a href="{{ url_for('admin_recipients') }}">Test recipients</a><a href="{{ url_for('admin_moon_forecasts') }}">Moon forecasts</a><a href="/lp/moon">Landing page</a></nav>
+  <nav><a href="{{ url_for('admin_subscribers') }}">Landing subscribers</a><a href="{{ url_for('admin_recipients') }}">Test recipients</a><a href="{{ url_for('admin_moon_forecasts') }}">Moon forecasts</a><a href="{{ url_for('admin_tertiary1_forecasts') }}">Tertiary I forecasts</a><a href="/lp/moon">Landing page</a></nav>
   <h1>&#9790; Moon of Transit forecasts</h1>
   <p class="sub">Every house + forecast group, with the video the landing page shows for it and the forecast text.
     Edit a text and press <b>Save</b> to write it to the database (<code>tbl_moon_of_transit_daily_forecasts_texts</code>,
@@ -208,7 +208,7 @@
       }
 
       async function sendChunk(id, offset, blob) {
-        const url = `{{ url_for("admin_moon_video_chunk") }}?upload_id=${id}&offset=${offset}`;
+        const url = `{{ url_for("admin_video_chunk") }}?upload_id=${id}&offset=${offset}`;
         for (let attempt = 1; ; attempt++) {
           try {
             return await postJSON(url, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: blob });
@@ -289,7 +289,7 @@
               body: JSON.stringify({ upload_id: id, house: card.dataset.house, group: card.dataset.group,
                                      size: file.size, file_name: file.name }),
             });
-            const statusUrl = `{{ url_for("admin_moon_video_status", upload_id="ID") }}`.replace('ID', id);
+            const statusUrl = `{{ url_for("admin_video_status", upload_id="ID") }}`.replace('ID', id);
             let job, misses = 0;
             for (;;) {
               await sleep(2000);

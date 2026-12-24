@@ -619,7 +619,7 @@ def tertiary1_forecast():
             row = conn.execute(
                 text(
                     """
-                    SELECT t.forecast_text
+                    SELECT f.forecast_id, t.forecast_text
                     FROM tbl_tertiary1_forecasts f
                     JOIN tbl_tertiary1_forecasts_texts t ON t.forecast_id = f.forecast_id
                     WHERE f.sign_id = :sign_id AND f.degree = :degree
@@ -638,8 +638,20 @@ def tertiary1_forecast():
             "sign": sign_name,
             "degree": degree,
             "forecast_text": row.forecast_text,
+            # The text's video from /admin/tertiary1-forecasts, or None
+            "video": tertiary1_public_video(row.forecast_id),
         }
     )
+
+
+def tertiary1_public_video(forecast_id):
+    """{square, poster} for the main page; None when the text has no video or R2 cannot be read."""
+    try:
+        v = tertiary1_video(forecast_id)
+    except Exception as exc:  # the forecast text must still be shown
+        app.logger.error("Tertiary I video lookup failed: %s", type(exc).__name__)
+        return None
+    return {"square": v["square"], "poster": v["poster"]} if v else None
 
 
 @app.route("/forecast/tertiary2")
@@ -1728,23 +1740,29 @@ def admin_delete_subscriber(sid):
 # ── Admin: Moon of Transit forecasts (video + editable text per house + group) ─
 MOON_TEXT_MAX = 20000
 ADMIN_TZ = pytz.timezone("Asia/Jerusalem")
-_texts_have_updated_at = False
+_texts_have_updated_at = set()  # texts tables known to have updated_at
 
 
-def moon_texts_have_updated_at(conn):
-    """True once docs/sql/2026-12-22_moon_texts_updated_at.sql has been run (checked until it has)."""
-    global _texts_have_updated_at
-    if not _texts_have_updated_at:
-        _texts_have_updated_at = conn.execute(
+def texts_have_updated_at(conn, table):
+    """True once the table has its updated_at column (docs/sql/2026-12-22_moon_texts_updated_at.sql,
+    docs/sql/2026-12-24_tertiary1_texts_updated_at.sql); checked until it has."""
+    if table not in _texts_have_updated_at:
+        found = conn.execute(
             text(
                 """
                 SELECT 1 FROM information_schema.columns
-                WHERE table_schema = 'public' AND table_name = 'tbl_moon_of_transit_daily_forecasts_texts'
-                  AND column_name = 'updated_at'
+                WHERE table_schema = 'public' AND table_name = :table AND column_name = 'updated_at'
                 """
-            )
+            ),
+            {"table": table},
         ).first() is not None
-    return _texts_have_updated_at
+        if found:
+            _texts_have_updated_at.add(table)
+    return table in _texts_have_updated_at
+
+
+def moon_texts_have_updated_at(conn):
+    return texts_have_updated_at(conn, "tbl_moon_of_transit_daily_forecasts_texts")
 
 
 def admin_time_label(value):
@@ -1761,6 +1779,11 @@ def admin_video_info(house, group):
     v = moon_forecast_videos(house, group)
     return {**v, "own": v["version"] == group, "updated_label": admin_time_label(v.get("updated")),
             "target": f"{moon_video.video_stem(house, group, 'square')}.mp4"}
+
+
+def video_info_for(kind, key):
+    """The card description after an upload, for either admin page."""
+    return tertiary1_admin_video_info(key) if kind == "tertiary1" else admin_video_info(*key)
 
 
 @app.route("/admin/moon-forecasts")
@@ -1909,10 +1932,12 @@ def sweep_video_jobs():
             pass
 
 
-def run_video_job(upload_id, house, group):
+def run_video_job(upload_id, kind, key, stem):
+    """Compress the uploaded file, make the poster and store both in R2 as <stem>.mp4/.jpg.
+    kind + key say which card it is for ("moon", (house, group)) or ("tertiary1", forecast_id)."""
     src = video_job_path(upload_id, "part")
     out_mp4, out_jpg = video_job_path(upload_id, "mp4"), video_job_path(upload_id, "jpg")
-    stem = moon_video.video_stem(house, group, "square")
+    listing_prefix = moon_video.TERTIARY1_PREFIX if kind == "tertiary1" else moon_video.MOON_PREFIX
     try:
         ffmpeg = moon_video.find_ffmpeg()
         last = [0.0]
@@ -1930,10 +1955,10 @@ def run_video_job(upload_id, house, group):
         # Poster first: once the video is listed, its poster is already there
         moon_video.upload(out_jpg, f"{stem}.jpg", "image/jpeg")
         moon_video.upload(out_mp4, f"{stem}.mp4", "video/mp4")
-        moon_video.list_videos(force=True)
+        moon_video.list_videos(force=True, name_prefix=listing_prefix)
         write_video_job(upload_id, state="done", file=f"{stem}.mp4",
                         size_mb=round(os.path.getsize(out_mp4) / 1_048_576, 1),
-                        video=admin_video_info(house, group))
+                        video=video_info_for(kind, key))
     except Exception as exc:
         app.logger.exception("Video job %s failed", upload_id)
         write_video_job(upload_id, state="error", error=str(exc)[:500])
@@ -1945,8 +1970,9 @@ def run_video_job(upload_id, house, group):
                 pass
 
 
-@app.route("/admin/moon-forecasts/video/chunk", methods=["POST"])
-def admin_moon_video_chunk():
+@app.route("/admin/video/chunk", methods=["POST"])
+def admin_video_chunk():
+    """One chunk of a raw video upload, from either admin forecasts page."""
     upload_id = request.args.get("upload_id", "")
     if not UPLOAD_ID_RE.match(upload_id):
         return jsonify({"error": "Invalid upload id"}), 400
@@ -1986,23 +2012,47 @@ def admin_moon_video_finish():
         return jsonify({"error": "Invalid house, group or size"}), 400
     if not (1 <= house <= 12 and 1 <= group <= 10):
         return jsonify({"error": "Invalid house or group"}), 400
+    return start_video_job(upload_id, size, data.get("file_name"), "moon", [house, group],
+                           f"House {house} group {group}", moon_video.video_stem(house, group, "square"))
+
+
+def video_job_card(job):
+    """(kind, key) of the card a job is for; jobs from before kinds existed are Moon jobs."""
+    if job.get("kind") == "tertiary1":
+        return "tertiary1", job.get("key")
+    return "moon", job.get("key") or [job.get("house"), job.get("group")]
+
+
+def start_video_job(upload_id, size, file_name, kind, key, label, stem):
+    """Check the upload is complete and no other video is being processed, then compress it in the background."""
     problems = moon_upload_problems()
     if problems:
         return jsonify({"error": "Upload is not configured: " + "; ".join(problems)}), 503
     path = video_job_path(upload_id, "part")
     if not os.path.exists(path) or os.path.getsize(path) != size:
         return jsonify({"error": "The upload is incomplete; try again"}), 409
-    # One video at a time: encoding is heavy for a small instance
+    # One video at a time (from either page): encoding is heavy for a small instance
     for status_file in glob.glob(os.path.join(VIDEO_JOB_DIR, "*.json")):
         other = os.path.basename(status_file)[:-5]
         job = read_video_job(other)
         if other != upload_id and job and video_job_is_active(job):
-            return jsonify({"error": f"House {job.get('house')} group {job.get('group')} is still being "
-                                     "processed; try again when it is done"}), 409
-    write_video_job(upload_id, state="queued", house=house, group=group,
-                    file_name=str(data.get("file_name") or "")[:200], progress=0)
-    threading.Thread(target=run_video_job, args=(upload_id, house, group), daemon=True).start()
+            busy = job.get("label") or f"House {job.get('house')} group {job.get('group')}"
+            return jsonify({"error": f"{busy} is still being processed; try again when it is done"}), 409
+    fields = {"house": key[0], "group": key[1]} if kind == "moon" else {}
+    write_video_job(upload_id, state="queued", kind=kind, key=key, label=label,
+                    file_name=str(file_name or "")[:200], progress=0, **fields)
+    threading.Thread(target=run_video_job, args=(upload_id, kind, tuple(key) if kind == "moon" else key, stem),
+                     daemon=True).start()
     return jsonify({"ok": True, "upload_id": upload_id})
+
+
+def video_job_running_for(kind, key):
+    """True if a video for this card is being processed now."""
+    for status_file in glob.glob(os.path.join(VIDEO_JOB_DIR, "*.json")):
+        job = read_video_job(os.path.basename(status_file)[:-5])
+        if job and video_job_is_active(job) and video_job_card(job) == (kind, key):
+            return True
+    return False
 
 
 @app.route("/admin/moon-forecasts/video/delete", methods=["POST"])
@@ -2018,10 +2068,8 @@ def admin_moon_video_delete():
     problems = [p for p in moon_upload_problems() if not p.startswith("ffmpeg")]
     if problems:
         return jsonify({"error": "R2 is not configured: " + "; ".join(problems)}), 503
-    for status_file in glob.glob(os.path.join(VIDEO_JOB_DIR, "*.json")):
-        job = read_video_job(os.path.basename(status_file)[:-5])
-        if job and video_job_is_active(job) and (job.get("house"), job.get("group")) == (house, group):
-            return jsonify({"error": "A video for this card is being uploaded; wait until it is done"}), 409
+    if video_job_running_for("moon", [house, group]):
+        return jsonify({"error": "A video for this card is being uploaded; wait until it is done"}), 409
     listed = moon_video.list_videos(force=True) or {}
     names = [f"{moon_video.video_stem(house, group, shape)}.{ext}"
              for shape in MOON_VIDEO_SHAPES for ext in ("mp4", "jpg")]
@@ -2037,8 +2085,8 @@ def admin_moon_video_delete():
     return jsonify({"ok": True, "deleted": present, "video": admin_video_info(house, group)})
 
 
-@app.route("/admin/moon-forecasts/video/status/<upload_id>")
-def admin_moon_video_status(upload_id):
+@app.route("/admin/video/status/<upload_id>")
+def admin_video_status(upload_id):
     if not UPLOAD_ID_RE.match(upload_id):
         return jsonify({"error": "Invalid upload id"}), 400
     job = read_video_job(upload_id)
@@ -2047,6 +2095,184 @@ def admin_moon_video_status(upload_id):
     if job.get("state") in VIDEO_ACTIVE_STATES and not video_job_is_active(job):
         job["state"], job["error"] = "error", "The job stopped (the server may have restarted); upload again"
     return jsonify(job)
+
+
+# ── Admin: Tertiary I forecasts (video + editable text per forecast text) ─────
+# 360 sign + degree rows share 29 texts, so a card is one text (forecast_id) and lists the signs and degrees
+# that use it. Saving a text changes every one of them. Its video (one per text, square) is shown on the main
+# page under the Tertiary I forecast. Uploads use the same chunk / job / status code as the Moon page.
+SIGN_MODALITY = {1: "Cardinal", 2: "Fixed", 3: "Mutable"}  # sign_id % 3 → 1, 2, 0 (0 = Mutable)
+
+
+def sign_modality(sign_id):
+    return SIGN_MODALITY[(sign_id - 1) % 3 + 1]
+
+
+def tertiary1_video(forecast_id):
+    """{square, poster, updated} of a Tertiary I text's video, or None when it has none (or R2 cannot be read)."""
+    base = os.environ.get("MOON_VIDEO_BASE_URL", "").strip().rstrip("/")
+    listed = moon_video.list_videos(name_prefix=moon_video.TERTIARY1_PREFIX) if base else None
+    stem = moon_video.tertiary1_stem(forecast_id, "square")
+    if not listed or f"{stem}.mp4" not in listed:
+        return None
+    poster = f"{stem}.jpg"
+    return {"square": f"{base}/{stem}.mp4?v={listed[stem + '.mp4']}",
+            "poster": f"{base}/{poster}?v={listed[poster]}" if poster in listed else None,
+            "updated": listed[f"{stem}.mp4"]}
+
+
+def tertiary1_admin_video_info(forecast_id):
+    """What a card on /admin/tertiary1-forecasts shows for its video (also sent back after an upload or delete)."""
+    v = tertiary1_video(forecast_id) or {"square": None, "poster": None, "updated": None}
+    return {**v, "own": bool(v["square"]), "updated_label": admin_time_label(v.get("updated")),
+            "target": f"{moon_video.tertiary1_stem(forecast_id, 'square')}.mp4"}
+
+
+def describe_degrees(uses):
+    """'Aries, Cancer: 1°, 10°; Leo: 0°' from {sign_id: [degrees]}: signs with the same degrees together."""
+    by_degrees = {}
+    for sign_id in sorted(uses):
+        by_degrees.setdefault(tuple(sorted(uses[sign_id])), []).append(ZODIAC_SIGNS[sign_id - 1])
+    return "; ".join(f"{', '.join(signs)}: {', '.join(f'{d}°' for d in degrees)}"
+                     for degrees, signs in by_degrees.items())
+
+
+@app.route("/admin/tertiary1-forecasts")
+def admin_tertiary1_forecasts():
+    engine = get_engine()
+    if engine is None:
+        return "ASTRO_DB_URL environment variable is not set.", 500
+    with engine.connect() as conn:
+        updated_col = "updated_at" if texts_have_updated_at(conn, "tbl_tertiary1_forecasts_texts") else "NULL"
+        mapping = conn.execute(
+            text("SELECT sign_id, degree, forecast_id FROM tbl_tertiary1_forecasts ORDER BY sign_id, degree")
+        ).fetchall()
+        texts = conn.execute(
+            text(f"SELECT forecast_id, forecast_text, {updated_col} AS text_updated_at "
+                 "FROM tbl_tertiary1_forecasts_texts ORDER BY forecast_id")
+        ).fetchall()
+    uses = {}  # forecast_id -> {sign_id: [degrees]}
+    lookup = {}  # sign_id -> [forecast_id per degree], for the page's sign + degree finder
+    for m in mapping:
+        uses.setdefault(m.forecast_id, {}).setdefault(m.sign_id, []).append(m.degree)
+        lookup.setdefault(m.sign_id, {})[m.degree] = m.forecast_id
+    text_rows = {t.forecast_id: t for t in texts}
+    sections = {name: [] for name in SIGN_MODALITY.values()}
+    sections["Unused"] = []  # texts no sign + degree points at
+    for fid in sorted(set(text_rows) | set(uses)):
+        t = text_rows.get(fid)
+        signs = uses.get(fid, {})
+        modalities = {sign_modality(sid) for sid in signs}
+        section = modalities.pop() if len(modalities) == 1 else ("Unused" if not modalities else "Mixed")
+        sections.setdefault(section, []).append(
+            {
+                "forecast_id": fid,
+                "text": (t.forecast_text if t else "") or "",
+                "has_text_row": t is not None,
+                "text_updated": admin_time_label(t.text_updated_at) if t else None,
+                "used_by": describe_degrees(signs),
+                "use_count": sum(len(d) for d in signs.values()),
+                "video": tertiary1_admin_video_info(fid),
+            }
+        )
+    return render_template(
+        "admin_tertiary1_forecasts.html",
+        sections=[(name, cards) for name, cards in sections.items() if cards],
+        text_count=len(text_rows),
+        signs=ZODIAC_SIGNS,
+        lookup={sid: [degrees.get(d) for d in range(30)] for sid, degrees in lookup.items()},
+        text_max=MOON_TEXT_MAX,
+        upload_problems=moon_upload_problems(),
+        chunk_size=VIDEO_CHUNK_SIZE,
+        max_upload_mb=VIDEO_MAX_UPLOAD // 1_048_576,
+    )
+
+
+def parse_forecast_id(data):
+    try:
+        fid = int(data.get("forecast_id"))
+    except (TypeError, ValueError):
+        return None
+    return fid if 1 <= fid <= 100_000 else None
+
+
+@app.route("/admin/tertiary1-forecasts/save", methods=["POST"])
+def admin_save_tertiary1_forecast():
+    data = request.get_json(silent=True) or {}
+    fid = parse_forecast_id(data)
+    if fid is None:
+        return jsonify({"error": "Invalid forecast_id"}), 400
+    forecast_text = str(data.get("text") or "").replace("\r\n", "\n").strip()
+    if not forecast_text:
+        return jsonify({"error": "The text is empty; nothing was saved"}), 400
+    if len(forecast_text) > MOON_TEXT_MAX:
+        return jsonify({"error": f"The text is longer than {MOON_TEXT_MAX} characters"}), 400
+    engine = get_engine()
+    if engine is None:
+        return jsonify({"error": "ASTRO_DB_URL environment variable is not set."}), 500
+    # Only texts that exist are updated: which sign + degree uses which text is not changed here
+    with engine.begin() as conn:
+        if texts_have_updated_at(conn, "tbl_tertiary1_forecasts_texts"):
+            sql = """
+                UPDATE tbl_tertiary1_forecasts_texts SET forecast_text = :t, updated_at = now()
+                WHERE forecast_id = :fid
+                RETURNING forecast_id, updated_at
+                """
+        else:
+            sql = """
+                UPDATE tbl_tertiary1_forecasts_texts SET forecast_text = :t
+                WHERE forecast_id = :fid
+                RETURNING forecast_id, NULL AS updated_at
+                """
+        row = conn.execute(text(sql), {"t": forecast_text, "fid": fid}).fetchone()
+    if row is None:
+        return jsonify({"error": f"No Tertiary I text with forecast_id {fid}"}), 404
+    return jsonify({"ok": True, "forecast_id": row.forecast_id, "text": forecast_text,
+                    "updated_label": admin_time_label(row.updated_at)})
+
+
+@app.route("/admin/tertiary1-forecasts/video/finish", methods=["POST"])
+def admin_tertiary1_video_finish():
+    data = request.get_json(silent=True) or {}
+    upload_id = str(data.get("upload_id") or "")
+    if not UPLOAD_ID_RE.match(upload_id):
+        return jsonify({"error": "Invalid upload id"}), 400
+    fid = parse_forecast_id(data)
+    try:
+        size = int(data.get("size"))
+    except (TypeError, ValueError):
+        size = None
+    if fid is None or size is None:
+        return jsonify({"error": "Invalid forecast_id or size"}), 400
+    return start_video_job(upload_id, size, data.get("file_name"), "tertiary1", fid,
+                           f"Tertiary I text {fid}", moon_video.tertiary1_stem(fid, "square"))
+
+
+@app.route("/admin/tertiary1-forecasts/video/delete", methods=["POST"])
+def admin_tertiary1_video_delete():
+    """Delete a text's video from R2: square (and portrait, if one was ever stored) .mp4 and .jpg poster."""
+    data = request.get_json(silent=True) or {}
+    fid = parse_forecast_id(data)
+    if fid is None:
+        return jsonify({"error": "Invalid forecast_id"}), 400
+    problems = [p for p in moon_upload_problems() if not p.startswith("ffmpeg")]
+    if problems:
+        return jsonify({"error": "R2 is not configured: " + "; ".join(problems)}), 503
+    if video_job_running_for("tertiary1", fid):
+        return jsonify({"error": "A video for this card is being uploaded; wait until it is done"}), 409
+    listed = moon_video.list_videos(force=True, name_prefix=moon_video.TERTIARY1_PREFIX) or {}
+    names = [f"{moon_video.tertiary1_stem(fid, shape)}.{ext}"
+             for shape in MOON_VIDEO_SHAPES for ext in ("mp4", "jpg")]
+    present = [n for n in names if n in listed]
+    if not present:
+        return jsonify({"error": f"Text {fid} has no video to delete"}), 404
+    try:
+        moon_video.delete(present)
+    except Exception as exc:
+        app.logger.exception("Video delete failed")
+        return jsonify({"error": f"Delete failed: {exc}"}), 502
+    moon_video.list_videos(force=True, name_prefix=moon_video.TERTIARY1_PREFIX)
+    return jsonify({"ok": True, "deleted": present, "video": tertiary1_admin_video_info(fid)})
 
 
 if __name__ == "__main__":

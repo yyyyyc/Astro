@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Tertiary I Forecasts — Admin</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: 'Segoe UI', sans-serif; background: #0f0f1e; color: #e0e0f0; margin: 0; padding: 1.5rem; }
+    h1 { color: #a78bfa; margin-top: 0; }
+    h2 { color: #a78bfa; font-size: 1.2rem; margin: 0 0 0.8rem; }
+    a { color: #7c6fcd; }
+    nav { margin-bottom: 1rem; font-size: 0.9rem; }
+    nav a { margin-right: 1rem; }
+    .sub { color: #a0a0c8; font-size: 0.85rem; }
+    .jump { position: sticky; top: 0; z-index: 5; background: #0f0f1e; padding: 0.6rem 0; margin-bottom: 1rem;
+            display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; border-bottom: 1px solid #2e2e5e; }
+    .jump a { text-decoration: none; background: #2e2e5e; color: #c4b5fd; border-radius: 4px; padding: 0.2rem 0.55rem; font-size: 0.85rem; }
+    .jump a.dirty { background: #f0b429; color: #0f0f1e; }
+    .jump .finder { display: flex; gap: 0.35rem; align-items: center; margin-left: 1rem; font-size: 0.85rem; color: #a0a0c8; }
+    .jump select, .jump input { background: #16162e; color: #e0e0f0; border: 1px solid #3a3a6e; border-radius: 4px;
+                                padding: 0.2rem 0.35rem; font-size: 0.85rem; color-scheme: dark; }
+    .jump input { width: 4.2rem; }
+    .jump .finder button { padding: 0.25rem 0.6rem; }
+    .jump #finder-result { min-width: 6rem; }
+    .jump #dirty-note { margin-left: auto; }
+    section.group { margin-bottom: 2.2rem; scroll-margin-top: 3.5rem; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 1rem; }
+    .card { background: #16162e; border: 1px solid #2e2e5e; border-radius: 8px; padding: 1rem 1.2rem; scroll-margin-top: 4rem;
+            display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 1rem; }
+    .card.is-dirty { border-color: #f0b429; }
+    .card.found { box-shadow: 0 0 0 2px #a78bfa; }
+    .card h3 { grid-column: 1 / -1; margin: 0; font-size: 1rem; color: #c4b5fd; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    .card .uses { grid-column: 1 / -1; margin: -0.5rem 0 0; font-size: 0.8rem; color: #a0a0c8; }
+    .tag { font-size: 0.72rem; padding: 0.05rem 0.4rem; border-radius: 3px; background: #2e2e5e; color: #c4b5fd; font-weight: normal; }
+    .tag.warn { background: #5e4a1a; color: #f0b429; }
+    .media video { width: 100%; aspect-ratio: 1; background: #000; border-radius: 6px; display: block; }
+    .media .none { aspect-ratio: 1; display: grid; place-items: center; background: #0f0f1e; border: 1px dashed #3a3a6e; border-radius: 6px; color: #a0a0c8; font-size: 0.85rem; }
+    .media .files { font-size: 0.75rem; color: #a0a0c8; margin-top: 0.4rem; word-break: break-all; }
+    .editor { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+    textarea { width: 100%; min-height: 220px; flex: 1; resize: vertical; padding: 0.6rem 0.7rem; background: #0f0f1e; color: #e0e0f0;
+               border: 1px solid #3a3a6e; border-radius: 4px; font: 0.95rem/1.6 'Segoe UI', Arial, sans-serif; color-scheme: dark; }
+    textarea:focus { border-color: #a78bfa; outline: none; }
+    .bar { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    .bar .count { margin-left: auto; font-size: 0.75rem; color: #a0a0c8; }
+    button { background: #7c6fcd; color: #fff; border: 0; border-radius: 4px; padding: 0.45rem 0.9rem; cursor: pointer; font-size: 0.85rem; }
+    button.secondary { background: #2e2e5e; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    .status { font-size: 0.8rem; min-height: 1.1em; }
+    .status.ok { color: #4ade80; } .status.err { color: #f87171; } .status.dirty { color: #f0b429; }
+    .upload { margin-top: 0.6rem; display: flex; flex-direction: column; gap: 0.35rem; }
+    .upload .row { display: flex; gap: 0.4rem; }
+    .upload .row button { flex: 1; }
+    .upload .row button[data-delete] { flex: 0 0 auto; }
+    button.danger { background: #5e1f2a; color: #fca5a5; }
+    .when { font-size: 0.75rem; color: #a0a0c8; }
+    .progress { height: 6px; background: #2e2e5e; border-radius: 3px; overflow: hidden; }
+    .progress > div { height: 100%; width: 0; background: #a78bfa; transition: width 0.3s; }
+    .notice { background: #3a2e12; border: 1px solid #5e4a1a; color: #f0b429; border-radius: 6px; padding: 0.6rem 0.9rem; font-size: 0.85rem; margin-bottom: 1rem; }
+    @media (max-width: 640px) {
+      body { padding: 1rem; }
+      .cards { grid-template-columns: 1fr; }
+      .card { grid-template-columns: 1fr; }
+      .media { max-width: 320px; }
+      .jump .finder { margin-left: 0; }
+    }
+  </style>
+</head>
+<body>
+  <nav><a href="{{ url_for('admin_subscribers') }}">Landing subscribers</a><a href="{{ url_for('admin_recipients') }}">Test recipients</a><a href="{{ url_for('admin_moon_forecasts') }}">Moon forecasts</a><a href="{{ url_for('admin_tertiary1_forecasts') }}">Tertiary I forecasts</a><a href="/lp/moon">Landing page</a></nav>
+  <h1>&#9790; Tertiary I forecasts</h1>
+  <p class="sub">The 360 sign + degree results of Tertiary I share {{ text_count }} texts.
+    Each card is one text (<code>tbl_tertiary1_forecasts_texts</code>, by <code>forecast_id</code>) and lists the signs
+    and degrees that use it. Edit a text and press <b>Save</b>: the change is live at once on the main page
+    <b>for every sign and degree listed on the card</b>. Which sign + degree uses which text is not changed here.</p>
+  <p class="sub"><b>Upload square video</b> takes the raw 1:1 export, shrinks it (720&times;720, H.264) on the server,
+    makes the poster frame and stores both in the Cloudflare R2 bucket as <code>tertiary1/text-NN-square.mp4</code>
+    (NN = the card's forecast_id). The main page shows it under the Tertiary I forecast within a minute.
+    <b>Delete video</b> removes it (and its poster) from R2. Only one video is processed at a time, also across the
+    Moon forecasts page. Dates are Israel time.</p>
+  {% if upload_problems %}
+  <div class="notice">Video upload is off: {{ upload_problems | join('; ') }}.</div>
+  {% endif %}
+
+  <div class="jump" aria-label="Jump to group">
+    {% for name, _ in sections %}<a href="#group-{{ name | lower }}" data-jump="{{ name }}">{{ name }}</a>{% endfor %}
+    <form class="finder" id="finder">
+      <label for="finder-sign">Find</label>
+      <select id="finder-sign">{% for s in signs %}<option value="{{ loop.index }}">{{ s }}</option>{% endfor %}</select>
+      <input id="finder-degree" type="number" min="0" max="29" value="0" aria-label="Degree (0–29)">°
+      <button type="submit" class="secondary">Go</button>
+      <span id="finder-result"></span>
+    </form>
+    <span class="sub" id="dirty-note"></span>
+  </div>
+
+  {% for name, cards in sections %}
+  <section class="group" id="group-{{ name | lower }}">
+    <h2>{{ name }} signs
+      {% if name == 'Cardinal' %}<span class="sub">(Aries, Cancer, Libra, Capricorn)</span>
+      {% elif name == 'Fixed' %}<span class="sub">(Taurus, Leo, Scorpio, Aquarius)</span>
+      {% elif name == 'Mutable' %}<span class="sub">(Gemini, Virgo, Sagittarius, Pisces)</span>
+      {% elif name == 'Unused' %}<span class="sub">(texts no sign + degree uses)</span>{% endif %}
+    </h2>
+    <div class="cards">
+      {% for c in cards %}
+      <article class="card" id="text-{{ c.forecast_id }}" data-fid="{{ c.forecast_id }}" data-section="{{ name }}">
+        <h3>Text {{ c.forecast_id }}
+          <span class="tag">forecast_id {{ c.forecast_id }}</span>
+          <span class="tag">{{ c.use_count }} result{{ '' if c.use_count == 1 else 's' }}</span>
+          <span class="tag" data-vtag></span>
+          {% if not c.has_text_row %}<span class="tag warn">no text row</span>{% elif not c.text %}<span class="tag warn">no text</span>{% endif %}
+        </h3>
+        <p class="uses">Used by: {{ c.used_by or 'no sign + degree' }}</p>
+        <div class="media" data-video="{{ c.video | tojson | forceescape }}">
+          <div data-player></div>
+          <div class="files" data-files></div>
+          <div class="when" data-vwhen></div>
+          <div class="upload">
+            <input type="file" accept="video/*" data-file hidden>
+            <div class="row">
+              <button type="button" class="secondary" data-upload
+                      {% if upload_problems %}disabled{% endif %}>Upload square video</button>
+              <button type="button" class="danger" data-delete hidden
+                      {% if upload_problems %}disabled{% endif %}>Delete video</button>
+            </div>
+            <div class="progress" data-progress hidden><div></div></div>
+            <div class="status" data-vstatus role="status" aria-live="polite"></div>
+          </div>
+        </div>
+        <div class="editor">
+          <label class="sub" for="t-{{ c.forecast_id }}">Forecast text</label>
+          <textarea id="t-{{ c.forecast_id }}" dir="rtl" lang="he" maxlength="{{ text_max }}" spellcheck="true"
+                    {% if not c.has_text_row %}disabled{% endif %}>{{ c.text }}</textarea>
+          <div class="bar">
+            <button type="button" data-save disabled>Save</button>
+            <button type="button" class="secondary" data-revert disabled>Undo changes</button>
+            <span class="count" data-count></span>
+          </div>
+          <div class="when" data-twhen>Text updated: {{ c.text_updated or 'not recorded' }}</div>
+          <div class="status" data-status role="status" aria-live="polite"></div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+
+  <script>
+    (function () {
+      'use strict';
+      const cards = Array.from(document.querySelectorAll('article.card'));
+      const LOOKUP = {{ lookup | tojson }};  // sign_id -> forecast_id per degree 0..29
+
+      function refreshDirtySummary() {
+        const dirty = cards.filter(c => c.classList.contains('is-dirty'));
+        document.querySelectorAll('[data-jump]').forEach(a => {
+          a.classList.toggle('dirty', dirty.some(c => c.dataset.section === a.dataset.jump));
+        });
+        document.getElementById('dirty-note').textContent =
+          dirty.length ? `${dirty.length} unsaved text${dirty.length > 1 ? 's' : ''}` : '';
+      }
+
+      // ── Find the text a sign + degree uses ──
+      document.getElementById('finder').addEventListener('submit', e => {
+        e.preventDefault();
+        const sign = document.getElementById('finder-sign');
+        const degree = parseInt(document.getElementById('finder-degree').value, 10);
+        const out = document.getElementById('finder-result');
+        const fid = (LOOKUP[sign.value] || [])[degree];
+        cards.forEach(c => c.classList.remove('found'));
+        if (!(degree >= 0 && degree <= 29)) { out.textContent = 'Degree 0–29'; return; }
+        const card = fid && document.getElementById(`text-${fid}`);
+        if (!card) { out.textContent = 'No text'; return; }
+        out.textContent = `→ text ${fid}`;
+        card.classList.add('found');
+        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+
+      cards.forEach(card => {
+        const ta = card.querySelector('textarea');
+        const save = card.querySelector('[data-save]');
+        const revert = card.querySelector('[data-revert]');
+        const status = card.querySelector('[data-status]');
+        const count = card.querySelector('[data-count]');
+        let saved = ta.value;
+
+        function setStatus(msg, cls) { status.textContent = msg; status.className = 'status ' + (cls || ''); }
+        function sync() {
+          const dirty = ta.value !== saved;
+          card.classList.toggle('is-dirty', dirty);
+          save.disabled = ta.disabled || !dirty || !ta.value.trim();
+          revert.disabled = !dirty;
+          count.textContent = `${ta.value.length} characters`;
+          if (dirty) setStatus('Unsaved changes', 'dirty');
+          else if (status.classList.contains('dirty')) setStatus('');
+          refreshDirtySummary();
+        }
+
+        ta.addEventListener('input', sync);
+        ta.addEventListener('keydown', e => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (!save.disabled) save.click(); }
+        });
+        revert.addEventListener('click', () => { ta.value = saved; sync(); ta.focus(); });
+
+        save.addEventListener('click', async () => {
+          save.disabled = revert.disabled = true;
+          setStatus('Saving…');
+          let r, data;
+          try {
+            r = await fetch('{{ url_for("admin_save_tertiary1_forecast") }}', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ forecast_id: card.dataset.fid, text: ta.value }),
+            });
+            data = await r.json();
+          } catch (err) {
+            data = { error: 'Network error — not saved' };
+          }
+          if (r && r.ok && data.ok) {
+            saved = data.text;
+            if (ta.value.replace(/\r\n/g, '\n').trim() === saved) ta.value = saved;
+            sync();
+            card.querySelectorAll('.tag.warn').forEach(t => { if (t.textContent === 'no text') t.remove(); });
+            if (data.updated_label) card.querySelector('[data-twhen]').textContent = `Text updated: ${data.updated_label}`;
+            setStatus(`Saved ${new Date().toLocaleTimeString()}`, 'ok');
+          } else {
+            sync();
+            setStatus((data && data.error) || `Error ${r ? r.status : ''} — not saved`, 'err');
+          }
+        });
+
+        sync();
+      });
+
+      // ── Video upload: raw file in chunks → server compresses → R2 ──
+      const CHUNK = {{ chunk_size }};
+      const MAX_BYTES = {{ max_upload_mb }} * 1024 * 1024;
+      let uploading = 0;
+      const sleep = ms => new Promise(res => setTimeout(res, ms));
+
+      async function postJSON(url, opts) {
+        const r = await fetch(url, opts);
+        let data = {};
+        try { data = await r.json(); } catch (e) { /* not JSON */ }
+        if (!r.ok || data.error) throw new Error(data.error || `Error ${r.status}`);
+        return data;
+      }
+
+      async function sendChunk(id, offset, blob) {
+        const url = `{{ url_for("admin_video_chunk") }}?upload_id=${id}&offset=${offset}`;
+        for (let attempt = 1; ; attempt++) {
+          try {
+            return await postJSON(url, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: blob });
+          } catch (err) {
+            if (attempt >= 4) throw err;
+            await sleep(1500 * attempt);
+          }
+        }
+      }
+
+      // Draw a card's video area from the server's description of it (page load, after upload / delete)
+      function renderVideo(card, v) {
+        card._video = v;
+        const player = card.querySelector('[data-player]');
+        player.innerHTML = '';
+        if (v.square) {
+          const video = document.createElement('video');
+          video.controls = true; video.playsInline = true; video.preload = 'none'; video.src = v.square;
+          if (v.poster) video.poster = v.poster;
+          video.setAttribute('aria-label', `Tertiary I text ${card.dataset.fid} video`);
+          player.appendChild(video);
+        } else {
+          player.innerHTML = '<div class="none">No video</div>';
+        }
+        const files = card.querySelector('[data-files]');
+        files.innerHTML = '';
+        if (v.square) {
+          const a = document.createElement('a');
+          a.href = v.square; a.target = '_blank'; a.rel = 'noopener';
+          a.textContent = v.square.split('/').pop().split('?')[0];
+          files.appendChild(a);
+        }
+        const tag = card.querySelector('[data-vtag]');
+        if (v.square) { tag.textContent = 'video'; tag.className = 'tag'; }
+        else { tag.textContent = 'no video'; tag.className = 'tag warn'; }
+        card.querySelector('[data-vwhen]').textContent = v.square ? `Video updated: ${v.updated_label || 'not recorded'}` : '';
+        card.querySelector('[data-delete]').hidden = !v.own;
+      }
+
+      cards.forEach(card => {
+        renderVideo(card, JSON.parse(card.querySelector('.media').dataset.video));
+        const del = card.querySelector('[data-delete]');
+        const btn = card.querySelector('[data-upload]');
+        const input = card.querySelector('[data-file]');
+        const bar = card.querySelector('[data-progress]');
+        const fill = bar.firstElementChild;
+        const status = card.querySelector('[data-vstatus]');
+        const fid = card.dataset.fid;
+        function setStatus(msg, cls) { status.textContent = msg; status.className = 'status ' + (cls || ''); }
+        function setBar(fraction) { bar.hidden = fraction == null; fill.style.width = `${Math.round((fraction || 0) * 100)}%`; }
+
+        btn.addEventListener('click', () => input.click());
+        input.addEventListener('change', async () => {
+          const file = input.files[0];
+          input.value = '';
+          if (!file) return;
+          if (file.size > MAX_BYTES) { setStatus(`The file is larger than {{ max_upload_mb }} MB`, 'err'); return; }
+          const target = card._video.target;
+          const what = card._video.own ? `Replace ${target} with "${file.name}"?` : `Upload "${file.name}" as ${target}?`;
+          if (!confirm(`${what}\nIt goes live on the main page for every sign + degree that uses text ${fid}.`)) return;
+
+          btn.disabled = del.disabled = true;
+          uploading++;
+          const id = crypto.randomUUID().replace(/-/g, '');
+          try {
+            for (let offset = 0; offset < file.size; offset += CHUNK) {
+              setStatus(`Uploading ${Math.round(offset / 1048576)} / ${Math.round(file.size / 1048576)} MB…`);
+              setBar(offset / file.size);
+              await sendChunk(id, offset, file.slice(offset, offset + CHUNK));
+            }
+            await postJSON('{{ url_for("admin_tertiary1_video_finish") }}', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ upload_id: id, forecast_id: fid, size: file.size, file_name: file.name }),
+            });
+            const statusUrl = `{{ url_for("admin_video_status", upload_id="ID") }}`.replace('ID', id);
+            let job, misses = 0;
+            for (;;) {
+              await sleep(2000);
+              try { job = await postJSON(statusUrl); misses = 0; }
+              catch (err) { if (++misses >= 5) throw err; continue; }
+              if (job.state === 'done' || job.state === 'error') break;
+              setBar(job.progress || 0);
+              setStatus(job.state === 'uploading' ? 'Saving to R2…'
+                : job.state === 'queued' ? 'Waiting to start…'
+                : `Shrinking the video… ${Math.round((job.progress || 0) * 100)}%`);
+            }
+            if (job.state === 'error') throw new Error(job.error || 'Processing failed');
+
+            renderVideo(card, job.video);
+            setBar(null);
+            setStatus(`Done: ${job.file}, ${job.size_mb} MB (${new Date().toLocaleTimeString()})`, 'ok');
+          } catch (err) {
+            setBar(null);
+            setStatus(`Not uploaded: ${err.message}`, 'err');
+          } finally {
+            btn.disabled = del.disabled = false;
+            uploading--;
+          }
+        });
+
+        del.addEventListener('click', async () => {
+          if (!confirm(`Delete the video of text ${fid} (and its poster) from R2?\nThe main page then shows this forecast without a video.\nThis cannot be undone.`)) return;
+          btn.disabled = del.disabled = true;
+          setStatus('Deleting…');
+          try {
+            const data = await postJSON('{{ url_for("admin_tertiary1_video_delete") }}', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ forecast_id: fid }),
+            });
+            renderVideo(card, data.video);
+            setStatus(`Deleted ${data.deleted.join(', ')}`, 'ok');
+          } catch (err) {
+            setStatus(`Not deleted: ${err.message}`, 'err');
+          } finally {
+            btn.disabled = del.disabled = false;
+          }
+        });
+      });
+
+      window.addEventListener('beforeunload', e => {
+        if (uploading || cards.some(c => c.classList.contains('is-dirty'))) { e.preventDefault(); e.returnValue = ''; }
+      });
+    })();
+  </script>
+</body>
+</html>
