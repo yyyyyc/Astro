@@ -4,6 +4,81 @@ The steps of every change, newest first. Each change gets a heading with its dat
 that is ticked off as the work is done. Steps left open are still to do (for Claude or for you; steps for
 you are marked **(you)**).
 
+## 2026-12-24 — Recorder: backgrounds, branding and enhancements (release A released in 1.0.29)
+
+Decisions: background = **None** (default and fallback), **Blur**, **Image** (upload your own + a few built-in
+examples), **Green screen** (real green cloth, clean key) · every enhancement has its own on/off switch, remembered
+in the browser · branding: logo on by default, logo and texts replaceable, each element on/off.
+
+How: with a background or branding on, the recorder draws the camera into a 720×720 canvas
+(`static/admin/recorder-fx.js`: centre square, background, branding) and records `canvas.captureStream()` +
+the microphone with `MediaRecorder`. What you see in the preview is what is saved; the teleprompter, framing guide
+and mic meter stay page-only. Person cut-out: MediaPipe selfie segmenter, files in `static/admin/vendor/mediapipe/`
+(no outside CDN). With everything off (or no canvas recording in the browser) it records the camera directly, as
+in 1.0.28.
+
+- [x] **(you)** Answer: background types, default, green screen, which enhancements, branding
+- [x] **(you)** Answer the open questions: captions = both, chosen per take (teleprompter timing, free, by
+      default; speech-to-text API for exact words) · vertical 9:16 = download only, not saved to the site ·
+      3 releases (below) · branding on recordings only, uploaded files saved as they are
+- [ ] **(you)** Before release C: an API key for speech-to-text in Render (e.g. `OPENAI_API_KEY`), only needed
+      for exact captions
+
+Release order: **A** backgrounds, branding, 1–6 · **B** 8–12 · **C** 13–16. Real-device test after each.
+
+Release A:
+- [x] Canvas pipeline + fallback to the direct recording if the canvas cannot be recorded / the cut-out cannot run
+- [x] Background: None / Blur (strength) / Image (upload, remembered in the browser) / Green screen (green or blue,
+      tolerance, spill taken off); five painted examples (night sky, moon glow, violet, dawn, zodiac wheel)
+- [x] Edge softness setting; slow devices: cut-out every other frame, green key at 480 px, switch the cut-out to
+      the processor if the graphics path is slow
+- [x] 1 Trim start / end on the review screen (server cuts while shrinking, `trim_start` / `trim_end`)
+- [x] 2 Sound clean-up (rumble filter, noise reduction, -16 LUFS, ffmpeg `CLEAN_AUDIO`) — on/off, default on
+- [x] 3 Mic level meter + "No sound from the microphone" after 4 s of silence
+- [x] 4 Framing guide (face oval, eye line, thirds) — on/off
+- [x] 5 Laptop keys: Space record / stop, ↑ ↓ text speed, P pause the text, Esc close
+- [x] 6 Download the take to the device
+- [x] 7 Branding: logo (default on, the site's crescent logo, replaceable; corner + size), site address (text),
+      title for the first 2–15 s (prefilled, this take only); each on/off
+- [x] Server: finish routes take trim / clean-up (recordings only)
+- [x] Automated tests in headless Chrome, desktop + phone size (fake camera with a person photo and with a green
+      screen; real chunk/finish/status routes + ffmpeg; R2 replaced by a local folder): 30/30 each, and the
+      1.0.28 recorder test still 21/21
+- [x] Docs (PROJECT_LOGIC 2.7 item 8, EN + HE; admin page descriptions)
+- [x] Release notes, version bump, commit, push (released in 1.0.29)
+- [ ] **(you)** Test release A on real devices (steps below)
+
+Release B:
+- [ ] 8 Brightness / warmth sliders (live)
+- [ ] 9 Keep several takes, pick the one to upload
+- [ ] 10 Pause / resume within a take
+- [ ] 11 Keep the take in the browser (IndexedDB) until the upload succeeds
+- [ ] 12 Choose the poster frame
+
+Release C:
+- [ ] 13 Vertical 9:16 recording (720×1280), download only
+- [ ] 14 Burned-in Hebrew captions (teleprompter timing or speech-to-text, editable before saving)
+- [ ] 15 Background music under the voice (your own track, volume, fade) — on/off
+- [ ] 16 Teleprompter follows the voice (Chrome only, experimental) — on/off
+
+Test steps for release A (laptop, then iPhone Safari and Android Chrome):
+1. Open Record video → the logo shows in the top-right corner of the preview
+2. Background → Blur: "Loading the person cut-out…" (first time, about 14 MB), Record waits, then the room is
+   blurred and you are sharp. Move your hands and head: check the edges; try Edge softness
+3. Background → Image: try each example and Upload image… with your own; reload the page → your image is still
+   there
+4. Green screen (if you have a green cloth): raise Tolerance until the cloth is gone
+5. Branding: switch on Site address and Title, change the texts, move the logo to another corner, Replace logo…
+   with your own logo; Default logo brings back the crescent
+6. More: the framing guide shows over the preview; the mic meter moves when you talk; stay silent 4 s → "No sound
+   from the microphone"; Mute → the warning goes
+7. Laptop: Space starts the countdown, Space again stops; ↑ ↓ change the speed; P pauses the text
+8. After a take: move Trim start / end, Play trimmed, Download (the file opens on the device), Accept
+9. The saved video: starts and ends at the trim marks, shows the background / logo / address / title (title gone
+   after its seconds), is not mirrored, sound clear and at an even level, 720×720
+10. Everything off (Background None, Logo / Address / Title off) → records as before
+11. Phone: is the preview smooth with Blur on? (if it stutters, tell me the phone model)
+
 ## 2026-12-24 — Admin: record a square video from the camera, with teleprompter (released in 1.0.28)
 
 Investigation: possible in the browser (`getUserMedia` + `MediaRecorder`) on laptop and phone. The site is on

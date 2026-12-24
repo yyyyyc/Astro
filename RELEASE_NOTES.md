@@ -4,6 +4,21 @@ One entry per deployed version, newest first. The version and date come from `ve
 (`python bump_version.py` before every push). Entries before 1.0.25 were filled in afterwards from the
 git history.
 
+## 1.0.29 — 2026-12-24
+
+- Admin recorder, **Background**: None (default), Blur the room, Image (five painted examples or your own image,
+  kept in the browser) or Green screen (green / blue cloth, tolerance). Blur and Image cut the person out in the
+  browser with MediaPipe's selfie segmenter (`static/admin/vendor/mediapipe/`, about 14 MB, loaded on first use).
+- **Branding** drawn into the video, each part on/off: logo (on by default, the site's crescent or your own;
+  corner + size), site address, title for the first seconds.
+- With a background or branding on, the take is recorded from a 720×720 canvas (`static/admin/recorder-fx.js`):
+  the preview is what is saved. Everything off records the camera directly, as before.
+- **Trim** start / end before uploading, **Sound clean-up** (noise reduction, even loudness; ffmpeg on the
+  server), **mic level meter** with a "no sound" warning, **framing guide**, laptop **keys** (Space, ↑ ↓, P),
+  **Download** the take.
+- Server: the finish routes take `trim_start`, `trim_end` and `clean_audio` for recordings
+  (`moon_video.compress`). No database changes.
+
 ## 1.0.28 — 2026-12-24
 
 - **Record video** on every card of all four admin forecast pages (Moon, Tertiary I, Tertiary II, Secondary):

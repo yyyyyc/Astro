@@ -82,8 +82,9 @@
     <b>Delete video</b> removes it (and its poster) from R2. Only one video is processed at a time, also across the
     Moon forecasts page. Dates are Israel time.</p>
   <p class="sub"><b>Record video</b> films a new video with the laptop or phone camera, with the card's text as a
-    teleprompter over the preview (not in the video). The recording is cut to the centre square shown in the preview
-    (up to 3 minutes); <b>Accept and upload</b> sends it through the same shrink + R2 steps as an upload.</p>
+    teleprompter over the preview (not in the video), an optional background (blur, image or green screen) and
+    branding (logo, site address, title). What the square preview shows is what is saved (up to 3 minutes); trim it,
+    then <b>Accept and upload</b> sends it through the same shrink + R2 steps as an upload.</p>
   {% if not has_updated_at %}
   <div class="notice">Text dates are not recorded yet: run <code>{{ tech.sql_file }}</code> once in the Supabase SQL editor.</div>
   {% endif %}
@@ -327,14 +328,16 @@
         });
 
         // Record with the camera (static/admin/recorder.js); the accepted recording is uploaded like a file,
-        // marked as a recording so the server cuts the centre square instead of adding black bars
+        // marked as a recording so the server cuts the centre square instead of adding black bars;
+        // extra = trim and sound clean-up for the server
         rec.addEventListener('click', () => AdminRecorder.open({
           title: `Record video — {{ tech.label }} text ${fid}`,
           getText: () => card.querySelector('textarea').value,
-          onAccept: (blob, name, seconds) => {
+          brandTitle: {{ tech.label|tojson }},
+          onAccept: (blob, name, seconds, extra) => {
             if (blob.size > MAX_BYTES) { alert(`The recording is larger than {{ max_upload_mb }} MB`); return false; }
             if (!confirmUpload(name)) return false;
-            uploadVideo(blob, name, { recorded: true, duration: seconds });
+            uploadVideo(blob, name, { recorded: true, duration: seconds, ...extra });
             return true;
           },
         }));
@@ -403,6 +406,7 @@
       });
     })();
   </script>
+  <script src="{{ url_for('static', filename='admin/recorder-fx.js') }}"></script>
   <script src="{{ url_for('static', filename='admin/recorder.js') }}"></script>
 </body>
 </html>

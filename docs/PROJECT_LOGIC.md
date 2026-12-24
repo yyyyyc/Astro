@@ -232,17 +232,37 @@ house, with jump links to each house.
      last saved before this column was added (2026-12-22) show "not recorded". Before the column exists the
      page works without text dates.
 8. **Record video (vG)** ✅ on every card (and on the 2.8 pages): films a new video with the laptop or phone
-   camera in the browser (`static/admin/recorder.js` + `.css`, shared by all four pages), with a teleprompter.
+   camera in the browser (`static/admin/recorder.js` + `recorder-fx.js` + `.css`, shared by all four pages), with
+   a teleprompter, a background, branding, trim and sound clean-up.
    - **Camera:** starts on the front camera (laptop webcam / phone selfie camera); **Switch camera** appears when
      there is more than one. The front camera preview is mirrored; the recording is not. **Mute** records
      without sound; with no microphone (or the microphone refused) the video is recorded without sound.
      The camera needs HTTPS (or localhost); without camera support, or with the permission refused, the dialog
      says so and **Upload square video** still works.
-   - **Square:** the camera picture (16:9 / 4:3) is recorded as it comes; the preview shows the centre square,
-     and the server cuts exactly that square (`moon_video.compress(fit="crop")`). Uploaded files keep the black
-     bars (`fit="pad"`).
+   - **Square:** with a background or any branding on, each camera frame's centre square is drawn into a
+     720×720 canvas (`recorder-fx.js`) and that canvas is recorded, so the preview shows exactly what is saved.
+     With everything off, or in a browser that cannot record a canvas, the camera picture (16:9 / 4:3) is
+     recorded as it comes and the preview shows the centre square. Either way the server cuts the centre square
+     (`moon_video.compress(fit="crop")`; a canvas take is already square). Uploaded files keep the black bars
+     (`fit="pad"`).
+   - **Background** ✅ (section "Background"): **None** (the room; the default and the fallback), **Blur** the
+     room (strength 1–10), **Image** (five painted examples: night sky, moon glow, violet, dawn, zodiac wheel,
+     or your own image, cut to a square and kept in this browser, localStorage `astroAdminBg`), **Green
+     screen** (a real green or blue cloth behind you: keyed out with a tolerance, the colour's spill taken off
+     the edges, replaced by the chosen image). Blur and Image cut the person out with MediaPipe's selfie
+     segmenter (`static/admin/vendor/mediapipe/`, Apache 2.0, about 14 MB, loaded the first time such a
+     background is chosen; **Record** waits until it is ready). **Edge softness** 0–10. If the cut-out cannot
+     start, the page says so and the room is shown as it is. Slow devices: the cut-out runs every other frame,
+     the green key at a lower size.
+   - **Branding** ✅ (section "Branding"), each part on/off: **Logo** (on by default; the site's crescent logo
+     `static/favicon.svg`, or your own via **Replace logo**, kept in localStorage `astroAdminLogo`; corner and
+     size 6–30 %), **Site address** (text, default `astrooutlook.com`, a pill at the bottom), **Title** (a
+     lower-third band for the first 2–15 seconds, then it fades; the text is prefilled — Moon: "הירח בבית
+     ה-N", text pages: the technique name — and is for this take only). The branding is drawn into the video
+     and is never mirrored.
    - **Recording:** **Record** → 3-2-1 countdown → recording; timer shown; stops by itself at 3:00. Then the take
-     plays back with **Accept and upload** or **Retake**. The browser records WebM (Chrome, Android, Firefox) or
+     plays back with **Trim** (start and end sliders, **Play trimmed**), **Accept and upload**, **Retake** and
+     **Download** (saves the take as recorded to the device). The browser records WebM (Chrome, Android, Firefox) or
      MP4 (Safari, iPhone) at about 2.5 Mbit/s; ffmpeg reads both. The camera is turned off while reviewing and
      when the dialog closes.
    - **Teleprompter:** a see-through band over the top of the preview (near the lens) shows the card's text (the
@@ -251,9 +271,17 @@ house, with jump links to each house.
      goes on); dragging or the mouse wheel moves it. Settings: on/off, speed 1–10 (0.1–1 lines a second, can be
      changed while recording), text size 18–60 px, reading-line marker; kept in this browser (localStorage
      `astroAdminPrompter`). The text is page UI only and is never in the video.
+   - **Helpers** ✅ (section "More"), each on/off: **Framing guide** (face oval, eye line and thirds over the
+     preview), **Mic level meter** (with "No sound from the microphone" after 4 s of silence while not muted),
+     **Sound clean-up** (on by default). Keys on a laptop: **Space** record / stop (cancels the countdown, plays /
+     pauses the review), **↑ ↓** text speed, **P** pause the text, **Esc** close. The guide, meter and warning
+     are page UI only. All these settings are kept in localStorage `astroAdminPrompter`.
    - **Accept and upload** asks the same replace confirmation as an upload, closes the dialog and sends the
-     recording through the same steps as item 5 (chunks, finish, status), with `recorded: true` (centre crop) and
-     its length in seconds (`duration`, for the progress % when the file does not say).
+     recording through the same steps as item 5 (chunks, finish, status), with `recorded: true` (centre crop),
+     its length in seconds (`duration`, for the progress % when the file does not say), `trim_start` /
+     `trim_end` when trimmed (ffmpeg keeps only that part, cut exactly) and `clean_audio` when Sound clean-up is
+     on and the take has sound (ffmpeg `moon_video.CLEAN_AUDIO`: rumble filter below 80 Hz, noise reduction,
+     loudness to -16 LUFS). The server accepts these options only for recordings (`recording_options`).
    - Closing the dialog (✕ or Esc) or leaving the page while recording, or with a take not yet accepted, asks
      "Discard recording?".
 
@@ -908,15 +936,33 @@ audio files are not used.
      טקסטים שנשמרו לאחרונה לפני הוספת העמודה (22/12/2026) מוצגים כ-"not recorded". לפני שהעמודה קיימת העמוד
      עובד בלי תאריכי טקסט.
 8. **Record video (vG)** ✅ בכל כרטיס (וגם בעמודי 2.8): מצלם סרטון חדש במצלמה של המחשב הנייד או של הטלפון,
-   בדפדפן (`static/admin/recorder.js` + ‏`.css`, משותפים לארבעת העמודים), עם טלפרומפטר.
+   בדפדפן (`static/admin/recorder.js` + ‏`recorder-fx.js` + ‏`.css`, משותפים לארבעת העמודים), עם טלפרומפטר, רקע,
+   מיתוג, קיצור וניקוי קול.
    - **מצלמה:** מתחיל במצלמה הקדמית (מצלמת הרשת של הנייד / מצלמת הסלפי של הטלפון); **Switch camera** מופיע
      כשיש יותר ממצלמה אחת. התצוגה של המצלמה הקדמית מוצגת כמראה; ההקלטה לא. **Mute** מקליט בלי קול; בלי מיקרופון
      (או כשההרשאה למיקרופון נדחתה) הסרטון מוקלט בלי קול. המצלמה דורשת HTTPS (או localhost); כשאין תמיכה
      במצלמה, או כשההרשאה נדחתה, החלון מציין זאת, ו-**Upload square video** עדיין עובד.
-   - **ריבוע:** תמונת המצלמה (16:9 / 4:3) מוקלטת כמו שהיא; התצוגה מראה את הריבוע שבמרכז, והשרת חותך בדיוק את
-     הריבוע הזה (`moon_video.compress(fit="crop")`). קבצים שמועלים נשארים עם הפסים השחורים (`fit="pad"`).
+   - **ריבוע:** כשרקע או מיתוג כלשהו פעילים, הריבוע שבמרכז כל תמונת מצלמה מצויר על קנבס 720×720
+     (`recorder-fx.js`) והקנבס הזה הוא שמוקלט, כך שהתצוגה מראה בדיוק את מה שנשמר. כשהכול כבוי, או בדפדפן שאינו
+     יכול להקליט קנבס, תמונת המצלמה (16:9 / 4:3) מוקלטת כמו שהיא והתצוגה מראה את הריבוע שבמרכז. בשני המקרים השרת
+     חותך את הריבוע שבמרכז (`moon_video.compress(fit="crop")`; צילום מקנבס כבר ריבועי). קבצים שמועלים נשארים עם
+     הפסים השחורים (`fit="pad"`).
+   - **רקע** ✅ (חלק "Background"): **None** (החדר; ברירת המחדל והגיבוי), **Blur** טשטוש החדר (עוצמה 1–10),
+     **Image** (חמש דוגמאות מצוירות: שמי לילה, זוהר ירח, סגול, שחר, גלגל המזלות, או תמונה משלך, שנחתכת לריבוע
+     ונשמרת בדפדפן הזה, localStorage ‏`astroAdminBg`), **Green screen** (בד ירוק או כחול אמיתי מאחוריך: הצבע
+     מוסר לפי סף סבילות, שאריות הצבע בשוליים מנוקות, ובמקומו התמונה שנבחרה). Blur ו-Image מפרידים את האדם מהרקע
+     בעזרת ה-selfie segmenter של MediaPipe ‏(`static/admin/vendor/mediapipe/`, ‏Apache 2.0, כ-14MB, נטען בפעם
+     הראשונה שבוחרים רקע כזה; **Record** ממתין עד שהוא מוכן). **Edge softness** ‏0–10. אם ההפרדה לא מצליחה
+     לעלות, העמוד מציין זאת והחדר מוצג כמו שהוא. במכשירים איטיים ההפרדה רצה כל פריים שני, ומסך הירוק בגודל נמוך
+     יותר.
+   - **מיתוג** ✅ (חלק "Branding"), כל חלק עם הפעלה/כיבוי: **Logo** (פעיל כברירת מחדל; לוגו הסהר של האתר
+     `static/favicon.svg`, או לוגו משלך דרך **Replace logo**, נשמר ב-localStorage ‏`astroAdminLogo`; פינה וגודל
+     6–30%), **Site address** (טקסט, ברירת מחדל `astrooutlook.com`, בתחתית), **Title** (פס כותרת בשליש התחתון
+     ל-2–15 השניות הראשונות, ואז נמוג; הטקסט ממולא מראש — ירח: "הירח בבית ה-N", עמודי הטקסטים: שם השיטה — והוא
+     לצילום הזה בלבד). המיתוג מצויר בתוך הסרטון ולעולם אינו מוצג כמראה.
    - **הקלטה:** **Record** ← ספירה לאחור 3-2-1 ← הקלטה; מוצג שעון; נעצרת מעצמה ב-3:00. אחר כך הצילום מתנגן עם
-     **Accept and upload** או **Retake**. הדפדפן מקליט WebM ‏(Chrome, ‏Android, ‏Firefox) או MP4 ‏(Safari, ‏iPhone)
+     **Trim** (מחוונים להתחלה ולסוף, **Play trimmed**), **Accept and upload**, **Retake** ו-**Download** (שומר
+     את הצילום כפי שהוקלט במכשיר). הדפדפן מקליט WebM ‏(Chrome, ‏Android, ‏Firefox) או MP4 ‏(Safari, ‏iPhone)
      בכ-2.5Mbit/s; ‏ffmpeg קורא את שניהם. המצלמה כבויה בזמן הצפייה בצילום וכשהחלון נסגר.
    - **טלפרומפטר:** פס שקוף למחצה מעל החלק העליון של התצוגה (קרוב לעדשה) מציג את הטקסט של הכרטיס (הטקסט שבתיבה
      של הכרטיס, גם שינויים שלא נשמרו). **Edit text** משנה אותו לצילום הזה בלבד; טקסט התחזית אינו נשמר ואינו
@@ -924,9 +970,17 @@ audio files are not used.
      הגדרות: הפעלה/כיבוי, מהירות 1–10 (‏0.1–1 שורות בשנייה, אפשר לשנות גם בזמן ההקלטה), גודל טקסט 18–60px, סימון
      שורת קריאה; נשמרות בדפדפן הזה (localStorage ‏`astroAdminPrompter`). הטקסט הוא חלק מהעמוד בלבד ולעולם אינו
      מופיע בסרטון.
+   - **עזרים** ✅ (חלק "More"), כל אחד עם הפעלה/כיבוי: **Framing guide** (אליפסת פנים, קו עיניים ושלישים מעל
+     התצוגה), **Mic level meter** (עם "No sound from the microphone" אחרי 4 שניות של שקט כשלא מושתק),
+     **Sound clean-up** (פעיל כברירת מחדל). מקשים במחשב: **Space** הקלטה / עצירה (מבטל את הספירה לאחור, מנגן /
+     עוצר את הצילום בצפייה), **↑ ↓** מהירות הטקסט, **P** עצירת הטקסט, **Esc** סגירה. המדריך, המד וההתראה הם חלק
+     מהעמוד בלבד. כל ההגדרות האלה נשמרות ב-localStorage ‏`astroAdminPrompter`.
    - **Accept and upload** שואל את אותה שאלת אישור החלפה כמו בהעלאה, סוגר את החלון ושולח את ההקלטה באותם שלבים
-     כמו בסעיף 5 (חלקים, finish, סטטוס), עם `recorded: true` (חיתוך המרכז) ואורכה בשניות (`duration`, לאחוזי
-     ההתקדמות כשהקובץ אינו מציין אותו).
+     כמו בסעיף 5 (חלקים, finish, סטטוס), עם `recorded: true` (חיתוך המרכז), אורכה בשניות (`duration`, לאחוזי
+     ההתקדמות כשהקובץ אינו מציין אותו), `trim_start` / ‏`trim_end` כשקוצר (ffmpeg שומר רק את החלק הזה, בחיתוך
+     מדויק) ו-`clean_audio` כש-Sound clean-up פעיל ויש בצילום קול (ffmpeg ‏`moon_video.CLEAN_AUDIO`: מסנן רעשים
+     נמוכים מתחת ל-80Hz, הפחתת רעש, עוצמה של ‎-16 LUFS). השרת מקבל את האפשרויות האלה רק להקלטות
+     (`recording_options`).
    - סגירת החלון (✕ או Esc) או יציאה מהעמוד בזמן הקלטה, או עם צילום שעוד לא אושר, שואלת "Discard recording?".
 
 ### 2.8 ניהול תחזיות Tertiary I, ‏Tertiary II והסקנדרית ✅

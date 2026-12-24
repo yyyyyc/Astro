@@ -29,6 +29,9 @@ import time
 SCALE = {"square": (720, 720), "portrait": (720, 1280)}
 CRF = 28
 PRESET = "slow"
+# Sound clean-up for camera recordings: cut rumble below 80 Hz, take steady background noise off, even loudness
+# (-16 LUFS, the usual level for social video); loudnorm works at 192 kHz inside, so resample back to 48 kHz.
+CLEAN_AUDIO = "highpass=f=80,afftdn=nf=-25,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000"
 CACHE_CONTROL = "public, max-age=86400"  # URLs carry ?v=<upload time>, so a replaced video is never served stale
 LIST_TTL = 60  # seconds the bucket listing is cached in each worker
 
@@ -78,19 +81,29 @@ def probe_duration(ffmpeg, src):
     return int(h) * 3600 + int(mnt) * 60 + float(s)
 
 
-def compress(ffmpeg, src, dst, shape="square", on_progress=None, threads=None, fit="pad", duration=None):
+def compress(ffmpeg, src, dst, shape="square", on_progress=None, threads=None, fit="pad", duration=None,
+             trim_start=None, trim_end=None, clean_audio=False):
     """Shrink a video to 720 px, H.264 CRF 28, AAC 96k, fast start.
     fit="pad": the whole picture, black bars added to reach the shape (uploaded exports).
     fit="crop": fill the shape and cut the centre out (camera recordings, which are 16:9 / 4:3).
     on_progress(fraction 0..1) is called while encoding when the length of the input is known; duration
-    (seconds) is used when the file does not say (WebM from a browser recorder often has no duration)."""
+    (seconds) is used when the file does not say (WebM from a browser recorder often has no duration).
+    trim_start / trim_end (seconds, either may be None): keep only that part (the recorder's Trim).
+    clean_audio: run CLEAN_AUDIO on the sound (a file without sound is fine)."""
     w, h = SCALE[shape]
     if fit == "crop":
         vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1"
     else:
         vf = f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
-    cmd = [ffmpeg, "-y", "-hide_banner", "-nostats", "-i", str(src),
-           "-vf", vf,
+    cmd = [ffmpeg, "-y", "-hide_banner", "-nostats", "-i", str(src)]
+    # As output options: decoded from the start and cut exactly (a browser WebM often has no seek index)
+    if trim_start:
+        cmd += ["-ss", f"{trim_start:.2f}"]
+    if trim_end:
+        cmd += ["-t", f"{trim_end - (trim_start or 0):.2f}"]
+    if clean_audio:
+        cmd += ["-af", CLEAN_AUDIO]
+    cmd += ["-vf", vf,
            "-c:v", "libx264", "-preset", PRESET, "-crf", str(CRF), "-pix_fmt", "yuv420p",
            "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]
     if threads:
@@ -99,6 +112,8 @@ def compress(ffmpeg, src, dst, shape="square", on_progress=None, threads=None, f
         _run(cmd + [str(dst)])
         return
     duration = probe_duration(ffmpeg, src) or duration
+    if duration and (trim_start or trim_end):
+        duration = min(duration, trim_end or duration) - (trim_start or 0)
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(cmd + ["-progress", "pipe:1", str(dst)],
                                 stdout=subprocess.PIPE, stderr=err)

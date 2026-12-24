@@ -71,8 +71,9 @@
     any group of that house that has no video of its own. <b>Delete video</b> removes the card's own version
     (square + portrait and their posters) from R2. Dates are Israel time.</p>
   <p class="sub"><b>Record video</b> films a new video with the laptop or phone camera, with the card's text as a
-    teleprompter over the preview (not in the video). The recording is cut to the centre square shown in the preview
-    (up to 3 minutes); <b>Accept and upload</b> sends it through the same shrink + R2 steps as an upload.</p>
+    teleprompter over the preview (not in the video), an optional background (blur, image or green screen) and
+    branding (logo, site address, title). What the square preview shows is what is saved (up to 3 minutes); trim it,
+    then <b>Accept and upload</b> sends it through the same shrink + R2 steps as an upload.</p>
   {% if upload_problems %}
   <div class="notice">Video upload is off: {{ upload_problems | join('; ') }}.</div>
   {% endif %}
@@ -289,14 +290,16 @@
         });
 
         // Record with the camera (static/admin/recorder.js); the accepted recording is uploaded like a file,
-        // marked as a recording so the server cuts the centre square instead of adding black bars
+        // marked as a recording so the server cuts the centre square instead of adding black bars;
+        // extra = trim and sound clean-up for the server
         rec.addEventListener('click', () => AdminRecorder.open({
           title: `Record video — house ${card.dataset.house}, group ${card.dataset.group}`,
           getText: () => card.querySelector('textarea').value,
-          onAccept: (blob, name, seconds) => {
+          brandTitle: `הירח בבית ה-${card.dataset.house}`,
+          onAccept: (blob, name, seconds, extra) => {
             if (blob.size > MAX_BYTES) { alert(`The recording is larger than {{ max_upload_mb }} MB`); return false; }
             if (!confirmUpload(name)) return false;
-            uploadVideo(blob, name, { recorded: true, duration: seconds });
+            uploadVideo(blob, name, { recorded: true, duration: seconds, ...extra });
             return true;
           },
         }));
@@ -370,6 +373,7 @@
       });
     })();
   </script>
+  <script src="{{ url_for('static', filename='admin/recorder-fx.js') }}"></script>
   <script src="{{ url_for('static', filename='admin/recorder.js') }}"></script>
 </body>
 </html>

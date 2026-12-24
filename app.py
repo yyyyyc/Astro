@@ -1928,11 +1928,13 @@ def sweep_video_jobs():
             pass
 
 
-def run_video_job(upload_id, kind, key, stem, recorded=False, duration=None):
+def run_video_job(upload_id, kind, key, stem, recorded=False, duration=None, trim_start=None, trim_end=None,
+                  clean_audio=False):
     """Compress the uploaded file, make the poster and store both in R2 as <stem>.mp4/.jpg.
     kind + key say which card it is for: ("moon", (house, group)) or (technique, forecast_id), e.g. ("tertiary1", 7).
     recorded = a camera recording from the admin recorder: centre-cropped to square (an uploaded file is padded);
-    duration = its length in seconds as the browser measured it, for the progress bar."""
+    duration = its length in seconds as the browser measured it, for the progress bar;
+    trim_start / trim_end / clean_audio = the recorder's Trim and Sound clean-up (recordings only)."""
     src = video_job_path(upload_id, "part")
     out_mp4, out_jpg = video_job_path(upload_id, "mp4"), video_job_path(upload_id, "jpg")
     listing_prefix = text_video_prefix(kind) if kind in TEXT_TECHNIQUES else moon_video.MOON_PREFIX
@@ -1948,7 +1950,8 @@ def run_video_job(upload_id, kind, key, stem, recorded=False, duration=None):
         write_video_job(upload_id, state="compressing", progress=0)
         threads = os.environ.get("MOON_VIDEO_FFMPEG_THREADS", "").strip() or "2"
         moon_video.compress(ffmpeg, src, out_mp4, "square", on_progress=progress, threads=threads,
-                            fit="crop" if recorded else "pad", duration=duration)
+                            fit="crop" if recorded else "pad", duration=duration,
+                            trim_start=trim_start, trim_end=trim_end, clean_audio=clean_audio)
         moon_video.make_poster(ffmpeg, out_mp4, out_jpg)
         write_video_job(upload_id, state="uploading", progress=1)
         # Poster first: once the video is listed, its poster is already there
@@ -2017,15 +2020,23 @@ def admin_moon_video_finish():
 
 
 def recording_options(data):
-    """{recorded, duration} from a finish request: recorded = it came from the admin recorder (camera),
-    duration = its length in seconds (None when not sent or not sensible)."""
-    try:
-        duration = float(data.get("duration"))
-    except (TypeError, ValueError):
-        duration = None
-    if duration is not None and not (0 < duration <= 3600):
-        duration = None
-    return {"recorded": data.get("recorded") is True, "duration": duration}
+    """Options of a finish request from the admin recorder (camera); an uploaded file gets none of them.
+    recorded = it came from the recorder; duration = its length in seconds; trim_start / trim_end = the part
+    to keep (seconds); clean_audio = run the sound clean-up. Values that are missing or not sensible are dropped."""
+    def seconds(name):
+        try:
+            value = float(data.get(name))
+        except (TypeError, ValueError):
+            return None
+        return value if 0 < value <= 3600 else None
+
+    recorded = data.get("recorded") is True
+    duration = seconds("duration")
+    trim_start, trim_end = (seconds("trim_start"), seconds("trim_end")) if recorded else (None, None)
+    if trim_start and trim_end and trim_end - trim_start < 0.5:
+        trim_start = trim_end = None  # nothing left to keep: use the whole take
+    return {"recorded": recorded, "duration": duration, "trim_start": trim_start, "trim_end": trim_end,
+            "clean_audio": recorded and data.get("clean_audio") is True}
 
 
 def video_job_card(job):
@@ -2035,7 +2046,7 @@ def video_job_card(job):
     return "moon", job.get("key") or [job.get("house"), job.get("group")]
 
 
-def start_video_job(upload_id, size, file_name, kind, key, label, stem, recorded=False, duration=None):
+def start_video_job(upload_id, size, file_name, kind, key, label, stem, recorded=False, duration=None, **options):
     """Check the upload is complete and no other video is being processed, then compress it in the background."""
     problems = moon_upload_problems()
     if problems:
@@ -2054,7 +2065,7 @@ def start_video_job(upload_id, size, file_name, kind, key, label, stem, recorded
     write_video_job(upload_id, state="queued", kind=kind, key=key, label=label,
                     file_name=str(file_name or "")[:200], progress=0, recorded=recorded, **fields)
     threading.Thread(target=run_video_job, args=(upload_id, kind, tuple(key) if kind == "moon" else key, stem),
-                     kwargs={"recorded": recorded, "duration": duration}, daemon=True).start()
+                     kwargs={"recorded": recorded, "duration": duration, **options}, daemon=True).start()
     return jsonify({"ok": True, "upload_id": upload_id})
 
 
