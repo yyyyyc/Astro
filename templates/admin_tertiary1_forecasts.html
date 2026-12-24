@@ -26,9 +26,10 @@
     .jump #finder-result { min-width: 6rem; }
     .jump #dirty-note { margin-left: auto; }
     section.group { margin-bottom: 2.2rem; scroll-margin-top: 3.5rem; }
-    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 1rem; }
+    /* One text per row: the texts are long, so the editor gets the full width */
+    .cards { display: grid; grid-template-columns: 1fr; gap: 1rem; }
     .card { background: #16162e; border: 1px solid #2e2e5e; border-radius: 8px; padding: 1rem 1.2rem; scroll-margin-top: 4rem;
-            display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 1rem; }
+            display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 1rem; }
     .card.is-dirty { border-color: #f0b429; }
     .card.found { box-shadow: 0 0 0 2px #a78bfa; }
     .card h3 { grid-column: 1 / -1; margin: 0; font-size: 1rem; color: #c4b5fd; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
@@ -39,7 +40,7 @@
     .media .none { aspect-ratio: 1; display: grid; place-items: center; background: #0f0f1e; border: 1px dashed #3a3a6e; border-radius: 6px; color: #a0a0c8; font-size: 0.85rem; }
     .media .files { font-size: 0.75rem; color: #a0a0c8; margin-top: 0.4rem; word-break: break-all; }
     .editor { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
-    textarea { width: 100%; min-height: 220px; flex: 1; resize: vertical; padding: 0.6rem 0.7rem; background: #0f0f1e; color: #e0e0f0;
+    textarea { width: 100%; min-height: 260px; flex: 1; resize: vertical; padding: 0.6rem 0.7rem; background: #0f0f1e; color: #e0e0f0;
                border: 1px solid #3a3a6e; border-radius: 4px; font: 0.95rem/1.6 'Segoe UI', Arial, sans-serif; color-scheme: dark; }
     textarea:focus { border-color: #a78bfa; outline: none; }
     .bar { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
