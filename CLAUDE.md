@@ -63,3 +63,21 @@ The main page shows the version and release date-time from `version.json`.
 - Before every `git push`, run `python bump_version.py` (patch bump; `minor`/`major` for larger releases)
   and commit `version.json` together with the changes being pushed.
 - Never push without bumping the version.
+
+## Release notes
+
+`RELEASE_NOTES.md` has one entry per deployed version, newest first.
+
+- Every time a version with a change is pushed (deployed), add an entry at the top: the new version and date
+  from `version.json`, and a short list of the changes in that version (features, fixes, database changes or
+  SQL files to run, data fixes).
+- Commit it in the same commit as `version.json`.
+
+## TODOs
+
+`TODO.md` holds the steps of every change, newest first.
+
+- Every time you start a change, add a heading with the date and a short title, and list its steps as a
+  checklist (`- [ ]`). Mark steps the user must do themselves (e.g. run SQL in Supabase) with **(you)**.
+- Tick steps off (`- [x]`) as they are done, and save the file as you go.
+- Note the version once the change is released, e.g. "(released in 1.0.27)".

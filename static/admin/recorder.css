@@ -1,0 +1,57 @@
+/* Admin recorder + teleprompter dialog (static/admin/recorder.js). Buttons use the admin page's button styles. */
+html.rec-open, html.rec-open body { overflow: hidden; }
+.rec-backdrop { position: fixed; inset: 0; z-index: 100; background: rgba(5, 5, 15, 0.85); display: flex;
+                align-items: flex-start; justify-content: center; padding: 1rem; overflow: auto; }
+.rec-backdrop[hidden], .rec-backdrop [hidden] { display: none !important; }
+.rec-dialog { background: #16162e; border: 1px solid #2e2e5e; border-radius: 10px; padding: 0.8rem 1rem 1rem;
+              width: min(700px, 100%); color: #e0e0f0; }
+.rec-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem; }
+.rec-head h2 { margin: 0; font-size: 1.05rem; color: #c4b5fd; flex: 1; }
+.rec-x { padding: 0.3rem 0.6rem; }
+
+/* Square stage: what is shown is what is kept (the server cuts the same centre square) */
+.rec-stage { position: relative; width: min(100%, max(260px, calc(100vh - 300px))); aspect-ratio: 1; margin: 0 auto;
+             background: #000; border-radius: 6px; overflow: hidden; }
+.rec-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+.rec-stage video.rec-mirror { transform: scaleX(-1); }
+
+/* Teleprompter band over the top of the preview, near the lens */
+.rec-prompter { position: absolute; left: 0; right: 0; top: 0; height: 42%; overflow: hidden; background: rgba(0, 0, 0, 0.55);
+                color: #fff; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.rec-text { position: absolute; left: 0; right: 0; top: 0; padding: 0 0.7em; line-height: 1.5; text-align: center;
+            white-space: pre-wrap; overflow-wrap: break-word; text-shadow: 0 1px 3px #000; font-family: 'Segoe UI', Arial, sans-serif;
+            will-change: transform; }
+.rec-text.rec-empty { color: #c4b5fd; font-size: 1rem !important; }
+.rec-line { position: absolute; left: 0; right: 0; background: rgba(167, 139, 250, 0.22);
+            border-top: 1px solid rgba(196, 181, 253, 0.7); border-bottom: 1px solid rgba(196, 181, 253, 0.7); pointer-events: none; }
+.rec-paused { position: absolute; right: 0.5rem; bottom: 0.3rem; font-size: 0.75rem; background: #f0b429; color: #0f0f1e;
+              border-radius: 3px; padding: 0.05rem 0.4rem; }
+
+.rec-count { position: absolute; inset: 0; display: grid; place-items: center; font-size: 7rem; font-weight: 700; color: #fff;
+             text-shadow: 0 2px 12px #000; pointer-events: none; }
+.rec-badge { position: absolute; left: 0.5rem; bottom: 0.5rem; background: rgba(0, 0, 0, 0.65); color: #fff; border-radius: 4px;
+             padding: 0.15rem 0.5rem; font-size: 0.85rem; display: flex; align-items: center; gap: 0.4rem; font-variant-numeric: tabular-nums; }
+.rec-dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: #ef4444; animation: rec-blink 1s infinite; }
+@keyframes rec-blink { 50% { opacity: 0.3; } }
+.rec-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+           gap: 0.6rem; padding: 1.5rem; text-align: center; background: rgba(15, 15, 30, 0.85); font-size: 0.9rem; }
+.rec-msg p { margin: 0; }
+
+.rec-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.7rem; }
+.rec-row button { padding: 0.55rem 1rem; }
+button.rec-red { background: #dc2626; }
+.rec-check { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.85rem; cursor: pointer; }
+.rec-info { font-size: 0.78rem; color: #a0a0c8; }
+.rec-settings { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin-top: 0.7rem; padding-top: 0.6rem;
+                border-top: 1px solid #2e2e5e; font-size: 0.85rem; }
+.rec-settings label { display: inline-flex; align-items: center; gap: 0.35rem; }
+.rec-settings input[type=range] { width: 7rem; accent-color: #a78bfa; }
+.rec-settings output { min-width: 2.6rem; color: #a0a0c8; font-variant-numeric: tabular-nums; }
+.rec-editor { margin-top: 0.6rem; }
+.rec-editor textarea { min-height: 120px; }
+
+@media (max-width: 640px) {
+  .rec-backdrop { padding: 0; }
+  .rec-dialog { border-radius: 0; border: 0; min-height: 100%; padding: 0.6rem; }
+  .rec-stage { width: 100%; }
+}

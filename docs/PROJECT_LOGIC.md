@@ -31,8 +31,8 @@ It answers four questions, plus a Hebrew landing page for ad campaigns:
 | Moon of Transit | Moon of Transit page | Which sign is the real Moon in right now, when does it move on, and what does that mean for me? | ✅ |
 | Moon of Transit (landing) | `/lp/moon` | Same as Moon of Transit, as a short guided funnel in Hebrew for visitors from ads (e.g. Facebook) | ✅ |
 | Landing subscribers admin | `/admin/subscribers` | View and edit landing page subscribers and their e-mail log | ✅ |
-| Moon forecasts admin | `/admin/moon-forecasts` | See the video and edit the text of every Moon of Transit house + group; upload a new square video (compressed on the server, stored in Cloudflare R2) | ✅ |
-| Tertiary I forecasts admin | `/admin/tertiary1-forecasts` | See the video and edit each of the 29 Tertiary I texts (each shared by many sign + degree results); upload or delete a square video per text | ✅ |
+| Moon forecasts admin | `/admin/moon-forecasts` | See the video and edit the text of every Moon of Transit house + group; upload a new square video, or record one with the camera and a teleprompter (compressed on the server, stored in Cloudflare R2) | ✅ |
+| Tertiary I forecasts admin | `/admin/tertiary1-forecasts` | See the video and edit each of the 29 Tertiary I texts (each shared by many sign + degree results); upload, record (camera + teleprompter) or delete a square video per text | ✅ |
 | Tertiary II forecasts admin | `/admin/tertiary2-forecasts` | The same for the 36 Tertiary II texts (one per sign + decan) | ✅ |
 | Secondary forecasts admin | `/admin/secondary-forecasts` | The same for the 27 Secondary Progression texts | ✅ |
 | Scheduled e-mails (test) | Render Cron Job + `/admin/recipients` | Sends the current Moon of Transit forecast by e-mail to test recipients on the days and times they chose | ✅ |
@@ -231,6 +231,31 @@ house, with jump links to each house.
    - **Text:** `updated_at` of `tbl_moon_of_transit_daily_forecasts_texts`, set to `now()` by **Save**. Texts
      last saved before this column was added (2026-12-22) show "not recorded". Before the column exists the
      page works without text dates.
+8. **Record video (vG)** ✅ on every card (and on the 2.8 pages): films a new video with the laptop or phone
+   camera in the browser (`static/admin/recorder.js` + `.css`, shared by all four pages), with a teleprompter.
+   - **Camera:** starts on the front camera (laptop webcam / phone selfie camera); **Switch camera** appears when
+     there is more than one. The front camera preview is mirrored; the recording is not. **Mute** records
+     without sound; with no microphone (or the microphone refused) the video is recorded without sound.
+     The camera needs HTTPS (or localhost); without camera support, or with the permission refused, the dialog
+     says so and **Upload square video** still works.
+   - **Square:** the camera picture (16:9 / 4:3) is recorded as it comes; the preview shows the centre square,
+     and the server cuts exactly that square (`moon_video.compress(fit="crop")`). Uploaded files keep the black
+     bars (`fit="pad"`).
+   - **Recording:** **Record** → 3-2-1 countdown → recording; timer shown; stops by itself at 3:00. Then the take
+     plays back with **Accept and upload** or **Retake**. The browser records WebM (Chrome, Android, Firefox) or
+     MP4 (Safari, iPhone) at about 2.5 Mbit/s; ffmpeg reads both. The camera is turned off while reviewing and
+     when the dialog closes.
+   - **Teleprompter:** a see-through band over the top of the preview (near the lens) shows the card's text (the
+     text in the card's box, also unsaved edits). **Edit text** changes it for this take only; the forecast text
+     is not saved or changed. It starts scrolling with the recording; a tap pauses / resumes it (the recording
+     goes on); dragging or the mouse wheel moves it. Settings: on/off, speed 1–10 (0.1–1 lines a second, can be
+     changed while recording), text size 18–60 px, reading-line marker; kept in this browser (localStorage
+     `astroAdminPrompter`). The text is page UI only and is never in the video.
+   - **Accept and upload** asks the same replace confirmation as an upload, closes the dialog and sends the
+     recording through the same steps as item 5 (chunks, finish, status), with `recorded: true` (centre crop) and
+     its length in seconds (`duration`, for the progress % when the file does not say).
+   - Closing the dialog (✕ or Esc) or leaving the page while recording, or with a take not yet accepted, asks
+     "Discard recording?".
 
 ### 2.8 Tertiary I, Tertiary II and Secondary forecasts admin ✅
 
@@ -270,7 +295,8 @@ says so and shows no text dates.
    R2, progress bar, one video at a time across both pages). The file is stored as
    `tertiary1/text-NN-square.mp4` + `.jpg` poster (NN = forecast_id, two digits), in the same bucket and
    prefix as the Moon videos; an existing file of that name is replaced. Only the square shape is used.
-   Finish: `POST /admin/tertiary1-forecasts/video/finish`.
+   Finish: `POST /admin/tertiary1-forecasts/video/finish`. **Record video** ✅ works as in 2.7 item 8 (camera +
+   teleprompter with the card's text, same finish route).
 5. **Delete video** ✅ appears only on a card that has a video. After a confirmation,
    `POST /admin/tertiary1-forecasts/video/delete` removes its `.mp4` and `.jpg` from R2 (and a portrait file,
    if one was ever stored). The main page then shows that forecast without a video. Refused while a video for
@@ -700,8 +726,8 @@ audio files are not used.
 | Moon of Transit ‏(ירח בטרנזיט) | עמוד הירח בטרנזיט | באיזה מזל נמצא הירח האמיתי עכשיו, מתי יעבור הלאה, ומה המשמעות עבורי? | ✅ |
 | ירח בטרנזיט (עמוד נחיתה) | `/lp/moon` | כמו ירח בטרנזיט, כתהליך קצר ומודרך בעברית למבקרים שמגיעים ממודעות (למשל פייסבוק) | ✅ |
 | ניהול הנרשמים בעמוד הנחיתה | `/admin/subscribers` | צפייה ועריכה של הנרשמים בעמוד הנחיתה ושל יומן המיילים שלהם | ✅ |
-| ניהול תחזיות הירח | `/admin/moon-forecasts` | צפייה בסרטון ועריכת הטקסט של כל בית + קבוצה בירח בטרנזיט; העלאת סרטון ריבועי חדש (נדחס בשרת ונשמר ב-Cloudflare R2) | ✅ |
-| ניהול תחזיות Tertiary I | `/admin/tertiary1-forecasts` | צפייה בסרטון ועריכה של כל אחד מ-29 הטקסטים של Tertiary I (כל טקסט משותף לתוצאות רבות של מזל + מעלה); העלאה או מחיקה של סרטון ריבועי לכל טקסט | ✅ |
+| ניהול תחזיות הירח | `/admin/moon-forecasts` | צפייה בסרטון ועריכת הטקסט של כל בית + קבוצה בירח בטרנזיט; העלאת סרטון ריבועי חדש, או הקלטת סרטון במצלמה עם טלפרומפטר (נדחס בשרת ונשמר ב-Cloudflare R2) | ✅ |
+| ניהול תחזיות Tertiary I | `/admin/tertiary1-forecasts` | צפייה בסרטון ועריכה של כל אחד מ-29 הטקסטים של Tertiary I (כל טקסט משותף לתוצאות רבות של מזל + מעלה); העלאה, הקלטה (מצלמה + טלפרומפטר) או מחיקה של סרטון ריבועי לכל טקסט | ✅ |
 | ניהול תחזיות Tertiary II | `/admin/tertiary2-forecasts` | אותו דבר עבור 36 הטקסטים של Tertiary II (אחד לכל מזל + דקאן) | ✅ |
 | ניהול תחזיות הסקנדרית | `/admin/secondary-forecasts` | אותו דבר עבור 27 הטקסטים של הפרוגרסיה הסקנדרית | ✅ |
 | מיילים מתוזמנים (בדיקה) | Render Cron Job + ‏`/admin/recipients` | שולח במייל את תחזית הירח בטרנזיט הנוכחית לנמעני בדיקה בימים ובשעות שבחרו | ✅ |
@@ -881,6 +907,27 @@ audio files are not used.
    - **טקסט:** `updated_at` בטבלה `tbl_moon_of_transit_daily_forecasts_texts`, שמקבל `now()` בלחיצה על **Save**.
      טקסטים שנשמרו לאחרונה לפני הוספת העמודה (22/12/2026) מוצגים כ-"not recorded". לפני שהעמודה קיימת העמוד
      עובד בלי תאריכי טקסט.
+8. **Record video (vG)** ✅ בכל כרטיס (וגם בעמודי 2.8): מצלם סרטון חדש במצלמה של המחשב הנייד או של הטלפון,
+   בדפדפן (`static/admin/recorder.js` + ‏`.css`, משותפים לארבעת העמודים), עם טלפרומפטר.
+   - **מצלמה:** מתחיל במצלמה הקדמית (מצלמת הרשת של הנייד / מצלמת הסלפי של הטלפון); **Switch camera** מופיע
+     כשיש יותר ממצלמה אחת. התצוגה של המצלמה הקדמית מוצגת כמראה; ההקלטה לא. **Mute** מקליט בלי קול; בלי מיקרופון
+     (או כשההרשאה למיקרופון נדחתה) הסרטון מוקלט בלי קול. המצלמה דורשת HTTPS (או localhost); כשאין תמיכה
+     במצלמה, או כשההרשאה נדחתה, החלון מציין זאת, ו-**Upload square video** עדיין עובד.
+   - **ריבוע:** תמונת המצלמה (16:9 / 4:3) מוקלטת כמו שהיא; התצוגה מראה את הריבוע שבמרכז, והשרת חותך בדיוק את
+     הריבוע הזה (`moon_video.compress(fit="crop")`). קבצים שמועלים נשארים עם הפסים השחורים (`fit="pad"`).
+   - **הקלטה:** **Record** ← ספירה לאחור 3-2-1 ← הקלטה; מוצג שעון; נעצרת מעצמה ב-3:00. אחר כך הצילום מתנגן עם
+     **Accept and upload** או **Retake**. הדפדפן מקליט WebM ‏(Chrome, ‏Android, ‏Firefox) או MP4 ‏(Safari, ‏iPhone)
+     בכ-2.5Mbit/s; ‏ffmpeg קורא את שניהם. המצלמה כבויה בזמן הצפייה בצילום וכשהחלון נסגר.
+   - **טלפרומפטר:** פס שקוף למחצה מעל החלק העליון של התצוגה (קרוב לעדשה) מציג את הטקסט של הכרטיס (הטקסט שבתיבה
+     של הכרטיס, גם שינויים שלא נשמרו). **Edit text** משנה אותו לצילום הזה בלבד; טקסט התחזית אינו נשמר ואינו
+     משתנה. הגלילה מתחילה עם ההקלטה; הקשה עוצרת / ממשיכה אותה (ההקלטה נמשכת); גרירה או גלגלת העכבר מזיזות אותו.
+     הגדרות: הפעלה/כיבוי, מהירות 1–10 (‏0.1–1 שורות בשנייה, אפשר לשנות גם בזמן ההקלטה), גודל טקסט 18–60px, סימון
+     שורת קריאה; נשמרות בדפדפן הזה (localStorage ‏`astroAdminPrompter`). הטקסט הוא חלק מהעמוד בלבד ולעולם אינו
+     מופיע בסרטון.
+   - **Accept and upload** שואל את אותה שאלת אישור החלפה כמו בהעלאה, סוגר את החלון ושולח את ההקלטה באותם שלבים
+     כמו בסעיף 5 (חלקים, finish, סטטוס), עם `recorded: true` (חיתוך המרכז) ואורכה בשניות (`duration`, לאחוזי
+     ההתקדמות כשהקובץ אינו מציין אותו).
+   - סגירת החלון (✕ או Esc) או יציאה מהעמוד בזמן הקלטה, או עם צילום שעוד לא אושר, שואלת "Discard recording?".
 
 ### 2.8 ניהול תחזיות Tertiary I, ‏Tertiary II והסקנדרית ✅
 
@@ -918,7 +965,8 @@ Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). 
 4. **Upload square video** ✅: אותם שלבים כמו ב-2.7 סעיף 5 (חלקים של 4MB, דחיסה בשרת ל-720×720, פוסטר, R2, פס
    התקדמות, סרטון אחד בכל פעם בשני העמודים יחד). הקובץ נשמר בשם `tertiary1/text-NN-square.mp4` + פוסטר `.jpg`
    (NN = ‏forecast_id, שתי ספרות), באותו bucket ובאותה תיקייה כמו סרטוני הירח; קובץ קיים באותו שם מוחלף.
-   משתמשים רק בצורה הריבועית. סיום: `POST /admin/tertiary1-forecasts/video/finish`.
+   משתמשים רק בצורה הריבועית. סיום: `POST /admin/tertiary1-forecasts/video/finish`. **Record video** ✅ פועל
+   כמו ב-2.7 סעיף 8 (מצלמה + טלפרומפטר עם הטקסט של הכרטיס, אותו נתיב finish).
 5. **Delete video** ✅ מופיע רק בכרטיס שיש לו סרטון. אחרי אישור, `POST /admin/tertiary1-forecasts/video/delete`
    מוחק מ-R2 את קובצי ה-`.mp4` וה-`.jpg` שלו (וגם קובץ אנכי, אם נשמר אי פעם). העמוד הראשי מציג אז את התחזית
    בלי סרטון. נדחה בזמן שסרטון לאותו כרטיס בהעלאה. לא נרשם ביומן; אי אפשר לבטל.

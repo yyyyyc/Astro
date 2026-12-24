@@ -1928,9 +1928,11 @@ def sweep_video_jobs():
             pass
 
 
-def run_video_job(upload_id, kind, key, stem):
+def run_video_job(upload_id, kind, key, stem, recorded=False, duration=None):
     """Compress the uploaded file, make the poster and store both in R2 as <stem>.mp4/.jpg.
-    kind + key say which card it is for: ("moon", (house, group)) or (technique, forecast_id), e.g. ("tertiary1", 7)."""
+    kind + key say which card it is for: ("moon", (house, group)) or (technique, forecast_id), e.g. ("tertiary1", 7).
+    recorded = a camera recording from the admin recorder: centre-cropped to square (an uploaded file is padded);
+    duration = its length in seconds as the browser measured it, for the progress bar."""
     src = video_job_path(upload_id, "part")
     out_mp4, out_jpg = video_job_path(upload_id, "mp4"), video_job_path(upload_id, "jpg")
     listing_prefix = text_video_prefix(kind) if kind in TEXT_TECHNIQUES else moon_video.MOON_PREFIX
@@ -1945,7 +1947,8 @@ def run_video_job(upload_id, kind, key, stem):
 
         write_video_job(upload_id, state="compressing", progress=0)
         threads = os.environ.get("MOON_VIDEO_FFMPEG_THREADS", "").strip() or "2"
-        moon_video.compress(ffmpeg, src, out_mp4, "square", on_progress=progress, threads=threads)
+        moon_video.compress(ffmpeg, src, out_mp4, "square", on_progress=progress, threads=threads,
+                            fit="crop" if recorded else "pad", duration=duration)
         moon_video.make_poster(ffmpeg, out_mp4, out_jpg)
         write_video_job(upload_id, state="uploading", progress=1)
         # Poster first: once the video is listed, its poster is already there
@@ -2009,7 +2012,20 @@ def admin_moon_video_finish():
     if not (1 <= house <= 12 and 1 <= group <= 10):
         return jsonify({"error": "Invalid house or group"}), 400
     return start_video_job(upload_id, size, data.get("file_name"), "moon", [house, group],
-                           f"House {house} group {group}", moon_video.video_stem(house, group, "square"))
+                           f"House {house} group {group}", moon_video.video_stem(house, group, "square"),
+                           **recording_options(data))
+
+
+def recording_options(data):
+    """{recorded, duration} from a finish request: recorded = it came from the admin recorder (camera),
+    duration = its length in seconds (None when not sent or not sensible)."""
+    try:
+        duration = float(data.get("duration"))
+    except (TypeError, ValueError):
+        duration = None
+    if duration is not None and not (0 < duration <= 3600):
+        duration = None
+    return {"recorded": data.get("recorded") is True, "duration": duration}
 
 
 def video_job_card(job):
@@ -2019,7 +2035,7 @@ def video_job_card(job):
     return "moon", job.get("key") or [job.get("house"), job.get("group")]
 
 
-def start_video_job(upload_id, size, file_name, kind, key, label, stem):
+def start_video_job(upload_id, size, file_name, kind, key, label, stem, recorded=False, duration=None):
     """Check the upload is complete and no other video is being processed, then compress it in the background."""
     problems = moon_upload_problems()
     if problems:
@@ -2036,9 +2052,9 @@ def start_video_job(upload_id, size, file_name, kind, key, label, stem):
             return jsonify({"error": f"{busy} is still being processed; try again when it is done"}), 409
     fields = {"house": key[0], "group": key[1]} if kind == "moon" else {}
     write_video_job(upload_id, state="queued", kind=kind, key=key, label=label,
-                    file_name=str(file_name or "")[:200], progress=0, **fields)
+                    file_name=str(file_name or "")[:200], progress=0, recorded=recorded, **fields)
     threading.Thread(target=run_video_job, args=(upload_id, kind, tuple(key) if kind == "moon" else key, stem),
-                     daemon=True).start()
+                     kwargs={"recorded": recorded, "duration": duration}, daemon=True).start()
     return jsonify({"ok": True, "upload_id": upload_id})
 
 
@@ -2323,7 +2339,8 @@ def admin_text_video_finish(technique):
     if fid is None or size is None:
         return jsonify({"error": "Invalid forecast_id or size"}), 400
     return start_video_job(upload_id, size, data.get("file_name"), technique, fid,
-                           f"{TEXT_TECHNIQUES[technique]['label']} text {fid}", text_video_stem(technique, fid))
+                           f"{TEXT_TECHNIQUES[technique]['label']} text {fid}", text_video_stem(technique, fid),
+                           **recording_options(data))
 
 
 def admin_text_video_delete(technique):

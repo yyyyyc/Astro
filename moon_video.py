@@ -78,12 +78,19 @@ def probe_duration(ffmpeg, src):
     return int(h) * 3600 + int(mnt) * 60 + float(s)
 
 
-def compress(ffmpeg, src, dst, shape="square", on_progress=None, threads=None):
-    """Shrink a video to 720 px (padded to the shape), H.264 CRF 28, AAC 96k, fast start.
-    on_progress(fraction 0..1) is called while encoding when the length of the input is known."""
+def compress(ffmpeg, src, dst, shape="square", on_progress=None, threads=None, fit="pad", duration=None):
+    """Shrink a video to 720 px, H.264 CRF 28, AAC 96k, fast start.
+    fit="pad": the whole picture, black bars added to reach the shape (uploaded exports).
+    fit="crop": fill the shape and cut the centre out (camera recordings, which are 16:9 / 4:3).
+    on_progress(fraction 0..1) is called while encoding when the length of the input is known; duration
+    (seconds) is used when the file does not say (WebM from a browser recorder often has no duration)."""
     w, h = SCALE[shape]
+    if fit == "crop":
+        vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1"
+    else:
+        vf = f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
     cmd = [ffmpeg, "-y", "-hide_banner", "-nostats", "-i", str(src),
-           "-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2",
+           "-vf", vf,
            "-c:v", "libx264", "-preset", PRESET, "-crf", str(CRF), "-pix_fmt", "yuv420p",
            "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]
     if threads:
@@ -91,7 +98,7 @@ def compress(ffmpeg, src, dst, shape="square", on_progress=None, threads=None):
     if on_progress is None:
         _run(cmd + [str(dst)])
         return
-    duration = probe_duration(ffmpeg, src)
+    duration = probe_duration(ffmpeg, src) or duration
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(cmd + ["-progress", "pipe:1", str(dst)],
                                 stdout=subprocess.PIPE, stderr=err)

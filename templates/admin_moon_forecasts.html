@@ -57,6 +57,7 @@
       .media { max-width: 320px; }
     }
   </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='admin/recorder.css') }}">
 </head>
 <body>
   <nav><a href="{{ url_for('admin_subscribers') }}">Landing subscribers</a><a href="{{ url_for('admin_recipients') }}">Test recipients</a><a href="{{ url_for('admin_moon_forecasts') }}">Moon forecasts</a><a href="{{ url_for('admin_tertiary1_forecasts') }}">Tertiary I forecasts</a><a href="{{ url_for('admin_tertiary2_forecasts') }}">Tertiary II forecasts</a><a href="{{ url_for('admin_secondary_forecasts') }}">Secondary forecasts</a><a href="/lp/moon">Landing page</a></nav>
@@ -69,6 +70,9 @@
     (G = the group of the card). The landing page uses it within a minute. Group 1's video (v1) is also shown for
     any group of that house that has no video of its own. <b>Delete video</b> removes the card's own version
     (square + portrait and their posters) from R2. Dates are Israel time.</p>
+  <p class="sub"><b>Record video</b> films a new video with the laptop or phone camera, with the card's text as a
+    teleprompter over the preview (not in the video). The recording is cut to the centre square shown in the preview
+    (up to 3 minutes); <b>Accept and upload</b> sends it through the same shrink + R2 steps as an upload.</p>
   {% if upload_problems %}
   <div class="notice">Video upload is off: {{ upload_problems | join('; ') }}.</div>
   {% endif %}
@@ -101,6 +105,10 @@
                       {% if upload_problems %}disabled{% endif %}>Upload square video (v{{ g.group }})</button>
               <button type="button" class="danger" data-delete hidden
                       {% if upload_problems %}disabled{% endif %}>Delete video</button>
+            </div>
+            <div class="row">
+              <button type="button" class="secondary" data-record
+                      {% if upload_problems %}disabled{% endif %}>&#9679; Record video (v{{ g.group }})</button>
             </div>
             <div class="progress" data-progress hidden><div></div></div>
             <div class="status" data-vstatus role="status" aria-live="polite"></div>
@@ -258,24 +266,43 @@
         renderVideo(card, JSON.parse(card.querySelector('.media').dataset.video));
         const del = card.querySelector('[data-delete]');
         const btn = card.querySelector('[data-upload]');
+        const rec = card.querySelector('[data-record]');
         const input = card.querySelector('[data-file]');
         const bar = card.querySelector('[data-progress]');
         const fill = bar.firstElementChild;
         const status = card.querySelector('[data-vstatus]');
         function setStatus(msg, cls) { status.textContent = msg; status.className = 'status ' + (cls || ''); }
         function setBar(fraction) { bar.hidden = fraction == null; fill.style.width = `${Math.round((fraction || 0) * 100)}%`; }
+        function confirmUpload(name) {
+          const target = card._video.target;
+          const what = card._video.own ? `Replace ${target} with "${name}"?` : `Upload "${name}" as ${target}?`;
+          return confirm(`${what}\nIt goes live on the landing page for house ${card.dataset.house}, group ${card.dataset.group}.`);
+        }
 
         btn.addEventListener('click', () => input.click());
-        input.addEventListener('change', async () => {
+        input.addEventListener('change', () => {
           const file = input.files[0];
           input.value = '';
           if (!file) return;
           if (file.size > MAX_BYTES) { setStatus(`The file is larger than {{ max_upload_mb }} MB`, 'err'); return; }
-          const target = card._video.target;
-          const what = card._video.own ? `Replace ${target} with "${file.name}"?` : `Upload "${file.name}" as ${target}?`;
-          if (!confirm(`${what}\nIt goes live on the landing page for house ${card.dataset.house}, group ${card.dataset.group}.`)) return;
+          if (confirmUpload(file.name)) uploadVideo(file, file.name, {});
+        });
 
-          btn.disabled = del.disabled = true;
+        // Record with the camera (static/admin/recorder.js); the accepted recording is uploaded like a file,
+        // marked as a recording so the server cuts the centre square instead of adding black bars
+        rec.addEventListener('click', () => AdminRecorder.open({
+          title: `Record video — house ${card.dataset.house}, group ${card.dataset.group}`,
+          getText: () => card.querySelector('textarea').value,
+          onAccept: (blob, name, seconds) => {
+            if (blob.size > MAX_BYTES) { alert(`The recording is larger than {{ max_upload_mb }} MB`); return false; }
+            if (!confirmUpload(name)) return false;
+            uploadVideo(blob, name, { recorded: true, duration: seconds });
+            return true;
+          },
+        }));
+
+        async function uploadVideo(file, name, extra) {
+          btn.disabled = del.disabled = rec.disabled = true;
           uploading++;
           const id = crypto.randomUUID().replace(/-/g, '');
           try {
@@ -287,7 +314,7 @@
             await postJSON('{{ url_for("admin_moon_video_finish") }}', {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ upload_id: id, house: card.dataset.house, group: card.dataset.group,
-                                     size: file.size, file_name: file.name }),
+                                     size: file.size, file_name: name, ...extra }),
             });
             const statusUrl = `{{ url_for("admin_video_status", upload_id="ID") }}`.replace('ID', id);
             let job, misses = 0;
@@ -310,10 +337,10 @@
             setBar(null);
             setStatus(`Not uploaded: ${err.message}`, 'err');
           } finally {
-            btn.disabled = del.disabled = false;
+            btn.disabled = del.disabled = rec.disabled = false;
             uploading--;
           }
-        });
+        }
 
         del.addEventListener('click', async () => {
           const v = card._video, h = card.dataset.house, g = card.dataset.group;
@@ -321,7 +348,7 @@
             ? `Every group of house ${h} without a video of its own then shows a demo video.`
             : `House ${h} group ${g} then shows the v1 video (or a demo video if there is none).`;
           if (!confirm(`Delete the v${g} video of house ${h} (square + portrait and posters) from R2?\n${effect}\nThis cannot be undone.`)) return;
-          btn.disabled = del.disabled = true;
+          btn.disabled = del.disabled = rec.disabled = true;
           setStatus('Deleting…');
           try {
             const data = await postJSON('{{ url_for("admin_moon_video_delete") }}', {
@@ -333,7 +360,7 @@
           } catch (err) {
             setStatus(`Not deleted: ${err.message}`, 'err');
           } finally {
-            btn.disabled = del.disabled = false;
+            btn.disabled = del.disabled = rec.disabled = false;
           }
         });
       });
@@ -343,5 +370,6 @@
       });
     })();
   </script>
+  <script src="{{ url_for('static', filename='admin/recorder.js') }}"></script>
 </body>
 </html>

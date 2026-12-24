@@ -1,0 +1,146 @@
+# Release notes
+
+One entry per deployed version, newest first. The version and date come from `version.json`
+(`python bump_version.py` before every push). Entries before 1.0.25 were filled in afterwards from the
+git history.
+
+## 1.0.28 — 2026-12-24
+
+- **Record video** on every card of all four admin forecast pages (Moon, Tertiary I, Tertiary II, Secondary):
+  films a square video with the laptop or phone camera (front camera first, switch to back), up to 3 minutes,
+  with a 3-2-1 countdown, play back, **Accept and upload** or **Retake**, and a **Mute** option. The accepted
+  take goes through the same shrink + R2 upload as a file.
+- **Teleprompter** over the top of the preview with the card's text (editable for that take only, never saved):
+  scrolls with the recording, tap to pause / resume, speed (also while recording), text size and reading line,
+  remembered in the browser. The text is not in the video.
+- Recordings are cut to the centre square shown in the preview (`moon_video.compress(fit="crop")`); uploaded
+  files still get black bars. "Discard recording?" before closing or leaving with a take not accepted.
+- New files `static/admin/recorder.js` and `static/admin/recorder.css`. No database changes.
+- Added `RELEASE_NOTES.md` and `TODO.md`, and their rules in `CLAUDE.md`.
+
+## 1.0.27 — 2026-12-24
+
+- New admin pages **`/admin/tertiary2-forecasts`** (36 texts, one per sign + decan, grouped by sign) and
+  **`/admin/secondary-forecasts`** (27 texts, grouped Cardinal / Fixed / Mutable). Same abilities as Tertiary I:
+  edit and save each text, upload or delete a square video per text, "last updated" labels.
+- Secondary text 6 (used by cardinal signs and by mutable signs at 0°) is shown under Cardinal with a **Mixed** tag.
+- Tertiary II videos are shown on the main page under the Tertiary II forecast, Secondary videos on the
+  Secondary Progression page under its forecast. Stored in R2 under `tertiary2/` and `secondary/`.
+- The three text admin pages now share one template (`admin_text_forecasts.html`) and one set of routes
+  (`TEXT_TECHNIQUES` in `app.py`). All admin menus link to all three.
+- Database: `updated_at` added to `tbl_tertiary2_forecasts_texts` and `tbl_secondary_progression_forecasts_texts`
+  (`docs/sql/2026-12-24_tertiary2_secondary_texts_updated_at.sql`).
+
+## 1.0.26 — 2026-12-24
+
+- Tertiary I admin page: each text takes a full row (video on the left, text box across the rest).
+- Data fix (no code): 15 Tertiary I texts stored HTML codes (`&quot;`, `&#39;`); replaced with the real
+  characters. The main page looks the same.
+
+## 1.0.25 — 2026-12-24
+
+- New admin page **`/admin/tertiary1-forecasts`**: one card per text (29), grouped Cardinal / Fixed / Mutable,
+  with the signs and degrees that use it and a sign + degree finder. Edit and save each text; upload or delete
+  a square video per text (stored in R2 as `tertiary1/text-NN-square.mp4`).
+- Main page: a Tertiary I result whose text has a video shows it under the forecast.
+- Video upload chunk and status routes are shared by the admin pages (`/admin/video/...`); one video is processed
+  at a time across pages.
+- Database: `updated_at` added to `tbl_tertiary1_forecasts_texts`
+  (`docs/sql/2026-12-24_tertiary1_texts_updated_at.sql`).
+
+## 1.0.24 — 2026-12-22
+
+- Admin Moon forecasts: delete a video version from R2; last-updated labels for videos and texts.
+
+## 1.0.23 — 2026-12-22
+
+- Admin: upload a square Moon of Transit video, compressed on the server and stored in Cloudflare R2.
+
+## 1.0.22 — 2026-12-06
+
+- `prepare_moon_videos.py`: print UTF-8 so it does not crash on the Windows console.
+
+## 1.0.21 — 2026-12-06
+
+- Admin page for Moon of Transit forecasts: video + editable text per house + group.
+
+## 1.0.20 — 2026-12-03
+
+- Mobile landing page: square forecast video, no scroll jump, intro video size in Safari.
+
+## 1.0.19 — 2026-12-03
+
+- Own domain astrooutlook.com: default `SITE_URL`, og:image from `SITE_URL`, docs for the Brevo-authenticated sender.
+
+## 1.0.18 — 2026-12-01
+
+- Per-house Moon of Transit videos; double opt-in for landing page subscribers.
+
+## 1.0.17 — 2026-11-19
+
+- Subscribers admin page, unsubscribe logging, personal e-mail link, keep the Sun sign.
+
+## 1.0.16 — 2026-11-19
+
+- Welcome e-mail right after landing page sign-up.
+
+## 1.0.15 — 2026-11-18
+
+- Forecast update e-mails to landing page subscribers, with one-click unsubscribe.
+
+## 1.0.14 — 2026-11-18
+
+- Landing page: forecast without an e-mail gate, optional sign-up, remember the visitor, store the Sun sign.
+
+## 1.0.13 — 2026-11-10
+
+- Landing page: new submit button text and ready message; admin login trims env values; Hebrew app summary
+  and architecture PDFs.
+
+## 1.0.12 — 2026-11-09
+
+- Scheduled Moon of Transit test e-mails via Brevo; admin page for recipients and the send log.
+
+## 1.0.11 — 2026-11-05
+
+- Google Analytics 4 on all pages, with calculation and lead events.
+
+## 1.0.10 — 2026-11-02
+
+- Landing page: larger link preview image.
+
+## 1.0.9 — 2026-11-02
+
+- Landing page: marketing consent, privacy notice and Meta Pixel.
+
+## 1.0.8 — 2026-10-31
+
+- Save landing page e-mails; share one database connection pool.
+
+## 1.0.7 — 2026-10-31
+
+- Landing page: pre-fill the date of birth 30 years back; add the Render deploy skill.
+
+## 1.0.6 — 2026-10-22
+
+- Landing page: no vertical scroll, tap-to-play intro with sound, calendar picker.
+
+## 1.0.5 — 2026-10-22
+
+- Link the landing page from the main page.
+
+## 1.0.4 — 2026-10-22
+
+- Hebrew Moon of Transit landing page for ad campaigns.
+
+## 1.0.3 — 2026-10-22
+
+- Media files and project logic documentation.
+
+## 1.0.2 — 2026-10-21
+
+- Site favicon.
+
+## 1.0.1 — 2026-10-13
+
+- Version and release date-time shown on the main page.
