@@ -211,7 +211,8 @@ house, with jump links to each house.
    - `POST /admin/moon-forecasts/video/finish` starts one background job on the server: the video is
      compressed exactly as by `prepare_moon_videos.py` (`moon_video.py`: 720×720, H.264 CRF 28 "slow",
      AAC 96k, fast start; `MOON_VIDEO_FFMPEG_THREADS`, default 2), a poster is taken from second 1, and both
-     files are uploaded to the Cloudflare R2 bucket (poster first). ffmpeg comes from the `imageio-ffmpeg` package.
+     files are uploaded to the Cloudflare R2 bucket (poster first). ffmpeg comes from the `imageio-ffmpeg` package
+     (a recent version, used before any ffmpeg on the server's PATH, which is an old 4.4).
    - The page polls `GET /admin/video/status/<id>` (shared with 2.8) and shows a progress bar
      (uploading → shrinking % → saving to R2); when done, the card plays the new video.
    - Only one video is processed at a time, across this page and 2.8; a second one is refused until the first is done. A job with no
@@ -281,7 +282,7 @@ house, with jump links to each house.
      its length in seconds (`duration`, for the progress % when the file does not say), `trim_start` /
      `trim_end` when trimmed (ffmpeg keeps only that part, cut exactly) and `clean_audio` when Sound clean-up is
      on and the take has sound (ffmpeg `moon_video.CLEAN_AUDIO`: rumble filter below 80 Hz, noise reduction,
-     loudness to -16 LUFS). The server accepts these options only for recordings (`recording_options`).
+     loudness to -16 LUFS, then a fixed mono/stereo channel layout, which older ffmpeg versions need). The server accepts these options only for recordings (`recording_options`).
    - Closing the dialog (✕ or Esc) or leaving the page while recording, or with a take not yet accepted, asks
      "Discard recording?".
 
@@ -917,7 +918,8 @@ audio files are not used.
    - `POST /admin/moon-forecasts/video/finish` מפעיל עבודת רקע אחת בשרת: הסרטון נדחס בדיוק כמו ב-
      `prepare_moon_videos.py` ‏(`moon_video.py`: ‏720×720, H.264 CRF 28 "slow", ‏AAC 96k, התחלה מהירה;
      `MOON_VIDEO_FFMPEG_THREADS`, ברירת מחדל 2), נלקח פוסטר מהשנייה הראשונה, ושני הקבצים מועלים ל-bucket
-     ב-Cloudflare R2 (הפוסטר קודם). ffmpeg מגיע מהחבילה `imageio-ffmpeg`.
+     ב-Cloudflare R2 (הפוסטר קודם). ffmpeg מגיע מהחבילה `imageio-ffmpeg`
+     (גרסה עדכנית, שקודמת לכל ffmpeg שב-PATH של השרת, שהוא גרסה ישנה 4.4).
    - העמוד בודק את `GET /admin/video/status/<id>` (משותף עם 2.8) ומציג פס התקדמות
      (העלאה ← דחיסה % ← שמירה ב-R2); בסיום הכרטיס מנגן את הסרטון החדש.
    - רק סרטון אחד מעובד בכל פעם, בעמוד זה וב-2.8 יחד; סרטון נוסף נדחה עד שהראשון מסתיים. עבודה בלי עדכון 20 דקות (למשל אחרי
@@ -979,7 +981,7 @@ audio files are not used.
      כמו בסעיף 5 (חלקים, finish, סטטוס), עם `recorded: true` (חיתוך המרכז), אורכה בשניות (`duration`, לאחוזי
      ההתקדמות כשהקובץ אינו מציין אותו), `trim_start` / ‏`trim_end` כשקוצר (ffmpeg שומר רק את החלק הזה, בחיתוך
      מדויק) ו-`clean_audio` כש-Sound clean-up פעיל ויש בצילום קול (ffmpeg ‏`moon_video.CLEAN_AUDIO`: מסנן רעשים
-     נמוכים מתחת ל-80Hz, הפחתת רעש, עוצמה של ‎-16 LUFS). השרת מקבל את האפשרויות האלה רק להקלטות
+     נמוכים מתחת ל-80Hz, הפחתת רעש, עוצמה של ‎-16 LUFS, ואחר כך פריסת ערוצים קבועה, מונו/סטריאו, שגרסאות ffmpeg ישנות צריכות). השרת מקבל את האפשרויות האלה רק להקלטות
      (`recording_options`).
    - סגירת החלון (✕ או Esc) או יציאה מהעמוד בזמן הקלטה, או עם צילום שעוד לא אושר, שואלת "Discard recording?".
 

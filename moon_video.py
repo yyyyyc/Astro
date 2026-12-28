@@ -31,7 +31,10 @@ CRF = 28
 PRESET = "slow"
 # Sound clean-up for camera recordings: cut rumble below 80 Hz, take steady background noise off, even loudness
 # (-16 LUFS, the usual level for social video); loudnorm works at 192 kHz inside, so resample back to 48 kHz.
-CLEAN_AUDIO = "highpass=f=80,afftdn=nf=-25,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000"
+# The closing aformat names the channel layout: without it an older ffmpeg (4.4, the server's) cannot choose one
+# after aresample and fails with "Failed to inject frame into filter network: Invalid argument".
+CLEAN_AUDIO = ("highpass=f=80,afftdn=nf=-25,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,"
+               "aformat=channel_layouts=mono|stereo")
 CACHE_CONTROL = "public, max-age=86400"  # URLs carry ?v=<upload time>, so a replaced video is never served stale
 LIST_TTL = 60  # seconds the bucket listing is cached in each worker
 
@@ -50,15 +53,13 @@ def text_stem(folder, forecast_id, shape="square"):
 
 # ── ffmpeg ────────────────────────────────────────────────────────────────────
 def find_ffmpeg():
-    """ffmpeg on PATH, else the binary bundled with the imageio-ffmpeg package; None if neither."""
-    exe = shutil.which("ffmpeg")
-    if exe:
-        return exe
+    """The binary bundled with the imageio-ffmpeg package (a recent ffmpeg), else ffmpeg on PATH; None if neither.
+    The bundled one comes first: the server's system ffmpeg is an old version (4.4)."""
     try:
         import imageio_ffmpeg
         return imageio_ffmpeg.get_ffmpeg_exe()
     except Exception:
-        return None
+        return shutil.which("ffmpeg")
 
 
 def _run(cmd):

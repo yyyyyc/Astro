@@ -4,6 +4,18 @@ The steps of every change, newest first. Each change gets a heading with its dat
 that is ticked off as the work is done. Steps left open are still to do (for Claude or for you; steps for
 you are marked **(you)**).
 
+## 2026-12-28 — Fix: recorded videos fail to upload when Sound clean-up is on (released in 1.0.30)
+
+Cause: the server's ffmpeg (4.4) cannot choose a channel layout at the end of `CLEAN_AUDIO`
+("Failed to inject frame into filter network: Invalid argument"). Uploaded files skip the clean-up, so they worked.
+
+- [x] Reproduce with the failing recording on ffmpeg 4.4 (Ubuntu 22.04, in Docker)
+- [x] Add `aformat=channel_layouts=mono|stereo` at the end of `CLEAN_AUDIO`; tested on ffmpeg 4.4 and 7.0
+- [x] Prefer the bundled imageio-ffmpeg (recent) over the server's system ffmpeg (`moon_video.find_ffmpeg`)
+- [x] Update `docs/PROJECT_LOGIC.md` (English + Hebrew)
+- [x] Release (bump version, release notes, push)
+- [ ] **(you)** Record a take with Sound clean-up on and upload it
+
 ## 2026-12-24 — Recorder: backgrounds, branding and enhancements (release A released in 1.0.29)
 
 Decisions: background = **None** (default and fallback), **Blur**, **Image** (upload your own + a few built-in

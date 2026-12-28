@@ -4,6 +4,14 @@ One entry per deployed version, newest first. The version and date come from `ve
 (`python bump_version.py` before every push). Entries before 1.0.25 were filled in afterwards from the
 git history.
 
+## 1.0.30 — 2026-12-28
+
+- Fix: recorded videos with **Sound clean-up** on failed to upload ("ffmpeg failed: Failed to inject frame into
+  filter network: Invalid argument"). The clean-up chain (`moon_video.CLEAN_AUDIO`) now ends with a fixed
+  mono/stereo channel layout, which the server's old ffmpeg 4.4 needed.
+- The server now uses the recent ffmpeg bundled with `imageio-ffmpeg` before the system ffmpeg on PATH
+  (`moon_video.find_ffmpeg`). No database changes.
+
 ## 1.0.29 — 2026-12-24
 
 - Admin recorder, **Background**: None (default), Blur the room, Image (five painted examples or your own image,
