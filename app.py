@@ -17,6 +17,7 @@ import glob
 import json
 import random
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
 from dotenv import load_dotenv
 import moon_video
 
@@ -333,11 +334,50 @@ def photon_place(feature):
     return {"name": ", ".join(parts), "lat": float(lat), "lon": float(lon)}
 
 
+LOCATIONIQ_AUTOCOMPLETE_URL = "https://api.locationiq.com/v1/autocomplete"
+LOCATIONIQ_PLACE_CLASSES = {"place", "boundary"}  # towns, cities, regions, countries; not shops, streets, etc.
+
+
+def locationiq_places(query):
+    """Hebrew search for places anywhere ("לונדון" finds London), from LocationIQ's autocomplete (OpenStreetMap data,
+    which keeps Hebrew names of places abroad). [] when LOCATIONIQ_API_KEY is not set, or on any failure (logged).
+    The key stays on the server: the free plan cannot restrict it to the site's address."""
+    key = os.environ.get("LOCATIONIQ_API_KEY", "").strip()
+    if not key:
+        return []
+    try:
+        data = geocode_get_json(LOCATIONIQ_AUTOCOMPLETE_URL,
+                                {"key": key, "q": query[:200], "limit": 10, "accept-language": "he",
+                                 "dedupe": 1, "normalizecity": 1})
+    except GeocodeError:
+        return []
+    places = []
+    for item in data if isinstance(data, list) else []:
+        try:
+            if item.get("class") not in LOCATIONIQ_PLACE_CLASSES:
+                continue
+            addr = item.get("address") or {}
+            parts = []
+            for part in (item.get("display_place") or addr.get("name"), addr.get("city"), addr.get("state"),
+                         addr.get("country")):
+                if part and part not in parts:
+                    parts.append(part)
+            places.append({"name": ", ".join(parts) or item.get("display_name", ""),
+                           "lat": float(item["lat"]), "lon": float(item["lon"]), "source": "locationiq"})
+        except (KeyError, TypeError, ValueError):
+            continue
+    return places
+
+
 def search_places(query):
-    """Up to 6 places for a typed query. A query in Hebrew gets Hebrew names: Photon has no Hebrew labels, but with
-    lang=default it returns each place's local name, which is Hebrew in Israel (Photon does not find places abroad by
-    their Hebrew names)."""
+    """Up to 6 places for a typed query. A query in Hebrew gets Hebrew names: first LocationIQ (places anywhere, when
+    LOCATIONIQ_API_KEY is set; results carry source = 'locationiq', and the page then shows "Search by LocationIQ.com",
+    which its free plan requires), else Photon with lang=default, which returns each place's local name: Hebrew in
+    Israel, but places abroad are not found by their Hebrew names."""
     hebrew = bool(HEBREW_RE.search(query))
+    places = locationiq_places(query) if hebrew else []
+    if places:
+        return dedupe_places(places)
     try:
         data = geocode_get_json(f"{PHOTON_URL}/api/",
                                 [("q", query), ("limit", 10), ("lang", "default" if hebrew else "en")]
@@ -348,6 +388,10 @@ def search_places(query):
                                 {"q": query, "format": "json", "limit": 6, "addressdetails": 1,
                                  "accept-language": "he" if hebrew else "en"})
         places = [{"name": item["display_name"], "lat": float(item["lat"]), "lon": float(item["lon"])} for item in data]
+    return dedupe_places(places)
+
+
+def dedupe_places(places):
     unique, seen = [], set()
     for place in places:  # Photon often lists a town twice (boundary + place node)
         if place["name"] and place["name"] not in seen:
@@ -383,6 +427,9 @@ def geocode():
     query = request.args.get("q", "").strip()
     if len(query) < 2:
         return jsonify([])
+    if request.args.get("source") == "locationiq":
+        # The browser's Hebrew search (static/places.js): LocationIQ only, [] when it is not set up or finds nothing
+        return jsonify(dedupe_places(locationiq_places(query)))
     try:
         return jsonify(search_places(query))
     except (GeocodeError, KeyError, TypeError, ValueError):
@@ -1127,6 +1174,9 @@ def landing_moon():
     return render_template(
         "landing_moon.html",
         intro_video=LANDING_INTRO_VIDEO,
+        # The admin's intro (/admin/general-videos, tag lp-moon-intro) in each shape it exists in; the page picks
+        # one for the screen. Empty = the built-in intro_video file.
+        intro_videos=list(general_videos(LANDING_INTRO_TAG).values()),
         signs=signs,
         meta_pixel_id=pixel_id if pixel_id.isdigit() else None,
         consent_email=os.environ.get("EMAIL_OF_CONSENT", "").strip() or None,
@@ -1965,7 +2015,9 @@ def admin_video_info(house, group):
 
 
 def video_info_for(kind, key):
-    """The card description after an upload, for either admin page."""
+    """The card description after an upload, for any admin video page."""
+    if kind == "general":
+        return general_admin_card_by_id(key)
     return text_admin_video_info(kind, key) if kind in TEXT_TECHNIQUES else admin_video_info(*key)
 
 
@@ -2116,15 +2168,18 @@ def sweep_video_jobs():
 
 
 def run_video_job(upload_id, kind, key, stem, recorded=False, duration=None, trim_start=None, trim_end=None,
-                  clean_audio=False):
+                  clean_audio=False, shape="square"):
     """Compress the uploaded file, make the poster and store both in R2 as <stem>.mp4/.jpg.
-    kind + key say which card it is for: ("moon", (house, group)) or (technique, forecast_id), e.g. ("tertiary1", 7).
-    recorded = a camera recording from the admin recorder: centre-cropped to square (an uploaded file is padded);
+    kind + key say which card it is for: ("moon", (house, group)), (technique, forecast_id), e.g. ("tertiary1", 7),
+    or ("general", tbl_general_videos.id).
+    shape = square / portrait (9:16) / landscape (16:9, general videos only);
+    recorded = a camera recording from the admin recorder: centre-cropped to the shape (an uploaded file is padded);
     duration = its length in seconds as the browser measured it, for the progress bar;
     trim_start / trim_end / clean_audio = the recorder's Trim and Sound clean-up (recordings only)."""
     src = video_job_path(upload_id, "part")
     out_mp4, out_jpg = video_job_path(upload_id, "mp4"), video_job_path(upload_id, "jpg")
-    listing_prefix = text_video_prefix(kind) if kind in TEXT_TECHNIQUES else moon_video.MOON_PREFIX
+    listing_prefix = (text_video_prefix(kind) if kind in TEXT_TECHNIQUES
+                      else moon_video.GENERAL_PREFIX if kind == "general" else moon_video.MOON_PREFIX)
     try:
         ffmpeg = moon_video.find_ffmpeg()
         last = [0.0]
@@ -2136,7 +2191,7 @@ def run_video_job(upload_id, kind, key, stem, recorded=False, duration=None, tri
 
         write_video_job(upload_id, state="compressing", progress=0)
         threads = os.environ.get("MOON_VIDEO_FFMPEG_THREADS", "").strip() or "2"
-        moon_video.compress(ffmpeg, src, out_mp4, "square", on_progress=progress, threads=threads,
+        moon_video.compress(ffmpeg, src, out_mp4, shape, on_progress=progress, threads=threads,
                             fit="crop" if recorded else "pad", duration=duration,
                             trim_start=trim_start, trim_end=trim_end, clean_audio=clean_audio)
         moon_video.make_poster(ffmpeg, out_mp4, out_jpg)
@@ -2145,6 +2200,8 @@ def run_video_job(upload_id, kind, key, stem, recorded=False, duration=None, tri
         moon_video.upload(out_jpg, f"{stem}.jpg", "image/jpeg")
         moon_video.upload(out_mp4, f"{stem}.mp4", "video/mp4")
         moon_video.list_videos(force=True, name_prefix=listing_prefix)
+        if kind == "general":
+            mark_general_video_stored(key)
         write_video_job(upload_id, state="done", file=f"{stem}.mp4",
                         size_mb=round(os.path.getsize(out_mp4) / 1_048_576, 1),
                         video=video_info_for(kind, key))
@@ -2228,7 +2285,7 @@ def recording_options(data):
 
 def video_job_card(job):
     """(kind, key) of the card a job is for; jobs from before kinds existed are Moon jobs."""
-    if job.get("kind") in TEXT_TECHNIQUES:
+    if job.get("kind") in TEXT_TECHNIQUES or job.get("kind") == "general":
         return job["kind"], job.get("key")
     return "moon", job.get("key") or [job.get("house"), job.get("group")]
 
@@ -2241,7 +2298,7 @@ def start_video_job(upload_id, size, file_name, kind, key, label, stem, recorded
     path = video_job_path(upload_id, "part")
     if not os.path.exists(path) or os.path.getsize(path) != size:
         return jsonify({"error": "The upload is incomplete; try again"}), 409
-    # One video at a time (from either page): encoding is heavy for a small instance
+    # One video at a time (from any admin page): encoding is heavy for a small instance
     for status_file in glob.glob(os.path.join(VIDEO_JOB_DIR, "*.json")):
         other = os.path.basename(status_file)[:-5]
         job = read_video_job(other)
@@ -2585,6 +2642,267 @@ for _tech in TEXT_TECHNIQUES:
                      functools.partial(admin_text_video_finish, _tech), methods=["POST"])
     app.add_url_rule(f"{_base}/video/delete", f"admin_{_tech}_video_delete",
                      functools.partial(admin_text_video_delete, _tech), methods=["POST"])
+
+
+# ── General videos: recorded or uploaded on /admin/general-videos, loaded by the code by tag ──
+# One tbl_general_videos row per tag + shape (docs/sql/2026-12-29_general_videos.sql); the files are in R2 as
+# general/video-<id>-<shape>.mp4 + .jpg, named by id so a tag can be renamed. Uploads and recordings use the same
+# chunk / job / status code as the forecast pages. In Python: general_video(tag) / general_videos(tag); the same
+# two functions are template globals, e.g. {% set v = general_video('my-tag') %}.
+GENERAL_VIDEO_SHAPES = {"square": "Square 1:1", "portrait": "9:16 (phone)", "landscape": "16:9 (wide)"}
+GENERAL_TAG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+GENERAL_TAG_MAX = 60
+GENERAL_CAPTION_MAX = 2000
+GENERAL_SQL_FILE = "docs/sql/2026-12-29_general_videos.sql"
+LANDING_INTRO_TAG = "lp-moon-intro"
+# Tags the code loads: shown on the admin page and offered when adding a video
+GENERAL_VIDEO_TAGS = {
+    LANDING_INTRO_TAG: "Intro video at the top of /lp/moon (9:16 on phones, 16:9 or square on computers). "
+                       "Without it the built-in intro file is played.",
+}
+GENERAL_CACHE_TTL = 60  # seconds a tag lookup is kept in each worker; an admin change clears this worker's cache
+_general_cache = {}  # tag -> (unix time, {shape: video})
+_general_lock = threading.Lock()
+
+
+def video_base_url():
+    return os.environ.get("MOON_VIDEO_BASE_URL", "").strip().rstrip("/")
+
+
+def general_video_urls(base, video_id, shape, updated_at):
+    """(mp4 URL, poster URL) of a stored general video; ?v= = its upload time, so a replaced video is never stale."""
+    stem, v = moon_video.general_stem(video_id, shape), int(updated_at.timestamp())
+    return f"{base}/{stem}.mp4?v={v}", f"{base}/{stem}.jpg?v={v}"
+
+
+def general_videos(tag):
+    """{shape: {"shape", "url", "poster", "caption"}} of the videos with this tag that have a stored video;
+    {} when there are none, or the table or the database cannot be read (the page then uses its own default)."""
+    tag = str(tag or "").strip().lower()
+    now = time.time()
+    with _general_lock:
+        hit = _general_cache.get(tag)
+        if hit and now - hit[0] < GENERAL_CACHE_TTL:
+            return hit[1]
+    found = {}
+    base, engine = video_base_url(), get_engine()
+    if tag and base and engine is not None:
+        try:
+            with engine.connect() as conn:
+                rows = conn.execute(
+                    text("SELECT id, shape, caption, video_updated_at FROM tbl_general_videos "
+                         "WHERE tag = :tag AND video_updated_at IS NOT NULL"),
+                    {"tag": tag},
+                ).fetchall()
+        except Exception as exc:  # e.g. the SQL file was not run yet: the page must still work
+            app.logger.error("General video lookup failed: %s", type(exc).__name__)
+            rows = []
+        for r in rows:
+            url, poster = general_video_urls(base, r.id, r.shape, r.video_updated_at)
+            found[r.shape] = {"shape": r.shape, "url": url, "poster": poster, "caption": r.caption or ""}
+    with _general_lock:
+        _general_cache[tag] = (now, found)  # a failure is kept too, so a broken database is not asked every time
+    return found
+
+
+def general_video(tag, prefer=("portrait", "square", "landscape")):
+    """One video of a tag ({"shape", "url", "poster", "caption"}): the first shape of prefer that exists, else any;
+    None when the tag has no stored video."""
+    videos = general_videos(tag)
+    for shape in ((prefer,) if isinstance(prefer, str) else prefer):
+        if shape in videos:
+            return videos[shape]
+    return next(iter(videos.values()), None)
+
+
+app.jinja_env.globals.update(general_video=general_video, general_videos=general_videos)
+
+
+def clear_general_cache():
+    with _general_lock:
+        _general_cache.clear()
+
+
+def general_table_exists(conn):
+    return conn.execute(text("SELECT to_regclass('public.tbl_general_videos') IS NOT NULL")).scalar()
+
+
+GENERAL_COLUMNS = "id, tag, shape, caption, video_updated_at, created_at, updated_at"
+
+
+def general_admin_card(row):
+    """What a card on /admin/general-videos shows (also sent back after a save, upload or delete)."""
+    base = video_base_url()
+    url = poster = None
+    if row.video_updated_at and base:
+        url, poster = general_video_urls(base, row.id, row.shape, row.video_updated_at)
+    return {
+        "id": row.id, "tag": row.tag, "shape": row.shape, "shape_label": GENERAL_VIDEO_SHAPES.get(row.shape, row.shape),
+        "caption": row.caption or "", "url": url, "poster": poster, "has_video": row.video_updated_at is not None,
+        "video_label": admin_time_label(row.video_updated_at), "saved_label": admin_time_label(row.updated_at),
+        "target": f"{moon_video.general_stem(row.id, row.shape)}.mp4", "used_by": GENERAL_VIDEO_TAGS.get(row.tag),
+    }
+
+
+def general_admin_card_by_id(video_id):
+    engine = get_engine()
+    with engine.connect() as conn:
+        row = conn.execute(text(f"SELECT {GENERAL_COLUMNS} FROM tbl_general_videos WHERE id = :id"),
+                           {"id": video_id}).fetchone()
+    return general_admin_card(row) if row else None
+
+
+def mark_general_video_stored(video_id):
+    """After an upload to R2: the row's video date (also the ?v= of its URL)."""
+    engine = get_engine()
+    if engine is None:
+        raise RuntimeError("The video is in R2, but ASTRO_DB_URL is not set, so its date was not saved")
+    with engine.begin() as conn:
+        found = conn.execute(text("UPDATE tbl_general_videos SET video_updated_at = now() WHERE id = :id RETURNING id"),
+                             {"id": video_id}).fetchone()
+    clear_general_cache()
+    if found is None:
+        raise RuntimeError(f"The video is in R2, but general video {video_id} no longer exists")
+
+
+def parse_general_id(data):
+    try:
+        video_id = int(data.get("id"))
+    except (TypeError, ValueError):
+        return None
+    return video_id if video_id > 0 else None
+
+
+@app.route("/admin/general-videos")
+def admin_general_videos():
+    engine = get_engine()
+    if engine is None:
+        return "ASTRO_DB_URL environment variable is not set.", 500
+    with engine.connect() as conn:
+        has_table = general_table_exists(conn)
+        rows = conn.execute(text(f"SELECT {GENERAL_COLUMNS} FROM tbl_general_videos ORDER BY tag, shape")).fetchall() \
+            if has_table else []
+    cards = [general_admin_card(r) for r in rows]
+    used = {c["tag"] for c in cards if c["has_video"]}
+    return render_template(
+        "admin_general_videos.html",
+        cards=cards,
+        has_table=has_table,
+        sql_file=GENERAL_SQL_FILE,
+        shapes=GENERAL_VIDEO_SHAPES,
+        code_tags=[{"tag": t, "use": u, "has_video": t in used} for t, u in GENERAL_VIDEO_TAGS.items()],
+        tag_max=GENERAL_TAG_MAX,
+        caption_max=GENERAL_CAPTION_MAX,
+        upload_problems=moon_upload_problems(),
+        chunk_size=VIDEO_CHUNK_SIZE,
+        max_upload_mb=VIDEO_MAX_UPLOAD // 1_048_576,
+    )
+
+
+@app.route("/admin/general-videos/save", methods=["POST"])
+def admin_save_general_video():
+    """Add a video entry (no id) or change one: tag, caption and, while it has no video yet, its shape."""
+    data = request.get_json(silent=True) or {}
+    video_id = parse_general_id(data) if data.get("id") not in (None, "") else None
+    if data.get("id") not in (None, "") and video_id is None:
+        return jsonify({"error": "Invalid id"}), 400
+    tag = str(data.get("tag") or "").strip().lower()
+    if not tag or len(tag) > GENERAL_TAG_MAX or not GENERAL_TAG_RE.match(tag):
+        return jsonify({"error": f"The tag must be 1–{GENERAL_TAG_MAX} lower-case English letters, digits and "
+                                 "single hyphens, e.g. lp-moon-intro"}), 400
+    shape = str(data.get("shape") or "")
+    if shape not in GENERAL_VIDEO_SHAPES:
+        return jsonify({"error": "Invalid shape"}), 400
+    caption = str(data.get("caption") or "").replace("\r\n", "\n").strip()
+    if len(caption) > GENERAL_CAPTION_MAX:
+        return jsonify({"error": f"The text is longer than {GENERAL_CAPTION_MAX} characters"}), 400
+    engine = get_engine()
+    if engine is None:
+        return jsonify({"error": "ASTRO_DB_URL environment variable is not set."}), 500
+    params = {"id": video_id, "tag": tag, "shape": shape, "caption": caption or None}
+    try:
+        with engine.begin() as conn:
+            if video_id is None:
+                row = conn.execute(text(
+                    f"INSERT INTO tbl_general_videos (tag, shape, caption) VALUES (:tag, :shape, :caption) "
+                    f"RETURNING {GENERAL_COLUMNS}"), params).fetchone()
+            else:
+                current = conn.execute(text("SELECT shape, video_updated_at FROM tbl_general_videos "
+                                            "WHERE id = :id FOR UPDATE"), params).fetchone()
+                if current is None:
+                    return jsonify({"error": f"General video {video_id} does not exist (deleted?)"}), 404
+                if shape != current.shape and (current.video_updated_at is not None
+                                                or video_job_running_for("general", video_id)):
+                    return jsonify({"error": "The shape cannot be changed once the entry has a video. Add a new "
+                                             "entry with the same tag for the other shape."}), 409
+                row = conn.execute(text(
+                    f"UPDATE tbl_general_videos SET tag = :tag, shape = :shape, caption = :caption, updated_at = now() "
+                    f"WHERE id = :id RETURNING {GENERAL_COLUMNS}"), params).fetchone()
+    except IntegrityError:
+        return jsonify({"error": f"There is already a {GENERAL_VIDEO_SHAPES[shape]} video with the tag {tag}"}), 409
+    clear_general_cache()
+    return jsonify({"ok": True, "card": general_admin_card(row)})
+
+
+@app.route("/admin/general-videos/video/finish", methods=["POST"])
+def admin_general_video_finish():
+    data = request.get_json(silent=True) or {}
+    upload_id = str(data.get("upload_id") or "")
+    if not UPLOAD_ID_RE.match(upload_id):
+        return jsonify({"error": "Invalid upload id"}), 400
+    video_id = parse_general_id(data)
+    try:
+        size = int(data.get("size"))
+    except (TypeError, ValueError):
+        size = None
+    if video_id is None or size is None:
+        return jsonify({"error": "Invalid id or size"}), 400
+    engine = get_engine()
+    if engine is None:
+        return jsonify({"error": "ASTRO_DB_URL environment variable is not set."}), 500
+    with engine.connect() as conn:
+        row = conn.execute(text("SELECT tag, shape FROM tbl_general_videos WHERE id = :id"), {"id": video_id}).fetchone()
+    if row is None:
+        return jsonify({"error": f"General video {video_id} does not exist (deleted?)"}), 404
+    return start_video_job(upload_id, size, data.get("file_name"), "general", video_id,
+                           f"General video {row.tag} ({GENERAL_VIDEO_SHAPES[row.shape]})",
+                           moon_video.general_stem(video_id, row.shape), shape=row.shape, **recording_options(data))
+
+
+@app.route("/admin/general-videos/delete", methods=["POST"])
+def admin_delete_general_video():
+    """Delete an entry: its video and poster from R2, then its row."""
+    data = request.get_json(silent=True) or {}
+    video_id = parse_general_id(data)
+    if video_id is None:
+        return jsonify({"error": "Invalid id"}), 400
+    if video_job_running_for("general", video_id):
+        return jsonify({"error": "A video for this entry is being uploaded; wait until it is done"}), 409
+    engine = get_engine()
+    if engine is None:
+        return jsonify({"error": "ASTRO_DB_URL environment variable is not set."}), 500
+    with engine.connect() as conn:
+        row = conn.execute(text(f"SELECT {GENERAL_COLUMNS} FROM tbl_general_videos WHERE id = :id"),
+                           {"id": video_id}).fetchone()
+    if row is None:
+        return jsonify({"ok": True, "deleted": []})  # already gone
+    deleted = []
+    if row.video_updated_at is not None:
+        problems = [p for p in moon_upload_problems() if not p.startswith("ffmpeg")]
+        if problems:
+            return jsonify({"error": "R2 is not configured: " + "; ".join(problems)}), 503
+        stem = moon_video.general_stem(video_id, row.shape)
+        deleted = [f"{stem}.mp4", f"{stem}.jpg"]
+        try:
+            moon_video.delete(deleted)  # a file that is already missing is not an error
+        except Exception as exc:
+            app.logger.exception("General video delete failed")
+            return jsonify({"error": f"Delete failed: {exc}"}), 502
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM tbl_general_videos WHERE id = :id"), {"id": video_id})
+    clear_general_cache()
+    return jsonify({"ok": True, "deleted": deleted})
+
 
 if __name__ == "__main__":
     app.run(debug=True)

@@ -37,6 +37,7 @@ It answers four questions, plus a Hebrew landing page for ad campaigns:
 | Tertiary II forecasts admin | `/admin/tertiary2-forecasts` | The same for the 36 Tertiary II texts (one per sign + decan) | ✅ |
 | Secondary forecasts admin | `/admin/secondary-forecasts` | The same for the 27 Secondary Progression texts | ✅ |
 | Progressed Sun forecasts admin | `/admin/progressed-sun-forecasts` | The same for the 27 Progressed Sun texts | ✅ |
+| General videos admin | `/admin/general-videos` | Record or upload videos that are not forecasts (square, 9:16 or 16:9), each with a tag and a text shown under it; the code loads them by tag (first use: the `/lp/moon` intro) | ✅ |
 | Scheduled e-mails (test) | Render Cron Job + `/admin/recipients` | Sends the current Moon of Transit forecast by e-mail to test recipients on the days and times they chose | ✅ |
 | Forecast update e-mails | Render Cron Job + `/lp/moon/unsubscribe/…` | Sends a confirmation e-mail right after sign-up (double opt-in), then sends confirmed landing page subscribers their own forecast once per Moon sign; off until `LANDING_WELCOME` / `LANDING_UPDATES` are set | ✅ |
 
@@ -92,8 +93,10 @@ password-protected admin page (2.5).
 A separate, Hebrew-only, right-to-left page with its own design, meant to be opened from ads. The main page
 also links to it with the **✦ Landing Page** button.
 
-1. The visitor arrives and an **intro video** plays in the centre of the screen
-   (`media/videos/Intro_for_secondary_moon.mp4`). It waits on its first frame behind a large
+1. The visitor arrives and an **intro video** plays in the centre of the screen: the general video with the
+   tag `lp-moon-intro` (2.10) when the admin has stored one — its 9:16 version on a screen taller than wide, else
+   16:9, else square, else whatever shape exists — with its text shown under it; otherwise the built-in file
+   `media/videos/Intro_for_secondary_moon.mp4`. It waits on its first frame behind a large
    **▶ לצפייה בסרטון** (Watch the video) button; one tap plays it **with sound**. (Browsers never allow a
    video to start with sound before the visitor touches the page, so this tap is required.) A button
    lets the visitor **skip** to the form, and a mute button appears once the video plays. The intro screen fits the viewport exactly (no vertical scroll).
@@ -355,6 +358,35 @@ says so and shows no text dates.
 7. Until `docs/sql/2026-12-29_progressed_sun_forecasts.sql` has been run, the calculation works and the
    forecast area says "Progressed Sun forecasts are not available yet."
 
+### 2.10 General videos admin (`/admin/general-videos`) ✅
+
+Videos that are not forecasts (intros, explanations, …), which the code finds by **tag**.
+
+1. **Add a video**: a **tag** (1–60 lower-case English letters, digits and single hyphens, e.g. `lp-moon-intro`;
+   typed in upper case it is saved in lower case), a **shape** — square 1:1 (720×720), 9:16 (720×1280) or
+   16:9 (1280×720) — and an optional **text** (up to 2,000 characters) shown under the video. A tag can have
+   **one video per shape**; a second entry with the same tag + shape is refused. A table lists the tags the code
+   uses (now only `lp-moon-intro`) and whether each has a video.
+2. Each entry is a card: the video in its shape, its file name and upload time, **Upload video**, **Record
+   video**, and the editable tag, shape and text with **Save** / **Undo changes** / **Delete**. The shape can be
+   changed only while the entry has no video (the server also refuses it).
+3. **Upload video** ✅: the same chunked upload, server-side shrinking (ffmpeg, H.264 CRF 28, to the shape's size),
+   poster frame and one-video-at-a-time rule as 2.7 item 5. An uploaded file is fitted whole into the shape (black
+   bars if needed). Stored in R2 as `general/video-<id>-<shape>.mp4` + `.jpg`, named by the row's id so the tag can
+   be renamed. When it is stored, `video_updated_at` is set; it is also the `?v=` of the URL, so a replaced video
+   is never served from a cache.
+4. **Record video** ✅: the recorder of 2.7 item 8 in the entry's shape — the preview, the effects canvas
+   (background, branding) and the framing guide take the shape; the entry's text is the teleprompter text. A
+   recording is centre-cropped to the shape.
+5. **Delete** ✅ (after a confirmation): removes the video and poster from R2, then the row. Refused while its
+   video is being processed.
+6. **Use in the code** ✅: `general_video(tag, prefer=("portrait", "square", "landscape"))` gives
+   `{shape, url, poster, caption}` or None; `general_videos(tag)` gives every stored shape. Both are also template
+   globals. Only entries with a stored video are returned. A lookup is kept 60 seconds per server worker (a change
+   on the admin page clears it in that worker), so pages show a change within a minute. If the table is missing
+   or the database cannot be read, the lookup returns nothing and the page uses its own default.
+7. Until `docs/sql/2026-12-29_general_videos.sql` has been run, the page says so and adding is off.
+
 ## 3. Required user inputs
 
 | Input | Tertiary I/II | Secondary, Progressed Sun | Moon of Transit | Format and rules |
@@ -387,7 +419,12 @@ On the landing page (`/lp/moon`) the inputs are different:
   6 results without duplicate names, in English. **Hebrew** ✅: a query with Hebrew letters gets each place's local
   name, which is Hebrew in Israel ("הרצ" → "הרצליה, מחוז תל אביב, ישראל"); ❌ places abroad are not found by their
   Hebrew names ("לונדון" does not find London), because Photon has no Hebrew labels. The box and the list follow the
-  typing direction. If Photon fails, Nominatim (OpenStreetMap) is tried; Nominatim's free
+  typing direction. **Hebrew places abroad** ✅ (when `LOCATIONIQ_API_KEY` is set in Render): a Hebrew query first goes
+  through the server (`/geocode?source=locationiq`) to LocationIQ's autocomplete (OpenStreetMap data, which keeps Hebrew
+  names: "לונדון" → London), asking for Hebrew names; only places (towns, cities, regions, countries) are kept. The key
+  stays on the server (the free plan cannot restrict it to the site). When LocationIQ supplied the list, it ends with
+  "Search by LocationIQ.com" (required by the free plan, 5,000 requests a day). Without the key, or when LocationIQ
+  finds nothing or fails, Photon is used as above. If Photon fails, Nominatim (OpenStreetMap) is tried; Nominatim's free
   service forbids autocomplete and blocks shared server addresses, so it is only the fallback. If both fail the list
   stays closed (the server answers 503 and logs the reply it got). The Nominatim fallback answers Hebrew queries in Hebrew.
 
@@ -701,6 +738,8 @@ Rules:
   is automatic through the link in each update ✅ (`updates_active`, `unsubscribed_at`); there is no automatic
   withdrawal of marketing consent or deletion ❌; those requests go to the address in `EMAIL_OF_CONSENT`,
   shown in the page's notice. ❓ See section 9.
+- **General videos** ✅: `/admin/general-videos` (2.10) adds, edits and deletes rows of `tbl_general_videos`, and an
+  upload sets `video_updated_at`; `/lp/moon` reads it to find its intro video (tag `lp-moon-intro`).
 - **Test e-mail recipients and send log** ✅: the admin page (2.5) adds, edits and deletes rows in
   `tbl_test_recipients`. The cron job (5.7) updates `last_run` and inserts a row into `tbl_test_email_log`
   for every attempt.
@@ -723,7 +762,7 @@ Rules:
 - Database: Supabase PostgreSQL. The connection comes from the `ASTRO_DB_URL` environment variable.
   If it is missing, forecasts show an error, but calculations still work.
 - Tables used: the five mapping/text pairs in section 6, `tbl_landing_emails`, `tbl_landing_email_log`,
-  `tbl_test_recipients`, `tbl_test_email_log`, and `tbl_signs` (sign names; used only by the `/signs` debug page).
+  `tbl_test_recipients`, `tbl_test_email_log`, `tbl_general_videos` (2.10), and `tbl_signs` (sign names; used only by the `/signs` debug page).
 - Calculations themselves do **not** use the database. Only forecast texts come from it.
 - Schema details: `docs/database-schema.md`.
 
@@ -813,6 +852,7 @@ audio files are not used.
 | ניהול תחזיות Tertiary II | `/admin/tertiary2-forecasts` | אותו דבר עבור 36 הטקסטים של Tertiary II (אחד לכל מזל + דקאן) | ✅ |
 | ניהול תחזיות הסקנדרית | `/admin/secondary-forecasts` | אותו דבר עבור 27 הטקסטים של הפרוגרסיה הסקנדרית | ✅ |
 | ניהול תחזיות השמש המתקדמת | `/admin/progressed-sun-forecasts` | אותו דבר עבור 27 הטקסטים של השמש המתקדמת | ✅ |
+| ניהול סרטונים כלליים | `/admin/general-videos` | הקלטה או העלאה של סרטונים שאינם תחזיות (ריבועי, 9:16 או 16:9), לכל אחד תגית וטקסט שמוצג מתחתיו; הקוד טוען אותם לפי התגית (השימוש הראשון: סרטון הפתיחה של `/lp/moon`) | ✅ |
 | מיילים מתוזמנים (בדיקה) | Render Cron Job + ‏`/admin/recipients` | שולח במייל את תחזית הירח בטרנזיט הנוכחית לנמעני בדיקה בימים ובשעות שבחרו | ✅ |
 | מיילי עדכון תחזית | Render Cron Job + ‏`/lp/moon/unsubscribe/…` | שולח מייל אישור מיד אחרי ההרשמה (אישור כפול), ואחר כך שולח לנרשמים שאישרו את התחזית האישית שלהם פעם אחת בכל מזל של הירח; כבוי עד שמגדירים `LANDING_WELCOME` / ‏`LANDING_UPDATES` | ✅ |
 
@@ -866,7 +906,9 @@ audio files are not used.
 
 עמוד נפרד, בעברית בלבד ומימין לשמאל, עם עיצוב משלו, שמיועד להיפתח ממודעות. העמוד הראשי מקשר אליו גם דרך הכפתור **✦ Landing Page**.
 
-1. המבקר מגיע, ו**סרטון פתיחה** מתנגן במרכז המסך (`media/videos/Intro_for_secondary_moon.mp4`).
+1. המבקר מגיע, ו**סרטון פתיחה** מתנגן במרכז המסך: הסרטון הכללי עם התגית `lp-moon-intro` ‏(2.10) כשהמנהל שמר
+   כזה — גרסת ה-9:16 שלו במסך שגבוה יותר מרוחבו, אחרת 16:9, אחרת ריבועי, אחרת הצורה שקיימת — והטקסט שלו מוצג
+   מתחתיו; אחרת הקובץ המובנה `media/videos/Intro_for_secondary_moon.mp4`.
    הסרטון ממתין על הפריים הראשון מאחורי כפתור גדול **▶ לצפייה בסרטון**; הקשה אחת מנגנת אותו **עם קול**.
    (דפדפנים לעולם אינם מאפשרים לסרטון להתחיל עם קול לפני שהמבקר נגע בעמוד, ולכן ההקשה הזו הכרחית.)
    כפתור מאפשר **לדלג** לטופס, וכפתור השתקה מופיע כשהסרטון מתנגן. מסך הפתיחה תופס בדיוק את גובה החלון (ללא גלילה אנכית).
@@ -1102,6 +1144,31 @@ Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). 
 7. עד שמריצים את `docs/sql/2026-12-29_progressed_sun_forecasts.sql`, החישוב עובד ואזור התחזית מציג
    "Progressed Sun forecasts are not available yet."
 
+### 2.10 ניהול סרטונים כלליים (`/admin/general-videos`) ✅
+
+סרטונים שאינם תחזיות (פתיח, הסברים, …), שהקוד מוצא לפי **תגית**.
+
+1. **הוספת סרטון**: **תגית** (1–60 אותיות אנגליות קטנות, ספרות ומקפים בודדים, למשל `lp-moon-intro`; אותיות גדולות
+   נשמרות כקטנות), **צורה** — ריבועי 1:1 ‏(720×720), ‏9:16 ‏(720×1280) או 16:9 ‏(1280×720) — ו**טקסט** אופציונלי
+   (עד 2,000 תווים) שמוצג מתחת לסרטון. לתגית יכול להיות **סרטון אחד לכל צורה**; רשומה שנייה עם אותה תגית + צורה
+   נדחית. טבלה מציגה את התגיות שהקוד משתמש בהן (כרגע רק `lp-moon-intro`) והאם יש לכל אחת סרטון.
+2. כל רשומה היא כרטיס: הסרטון בצורה שלו, שם הקובץ וזמן ההעלאה, **Upload video**, ‏**Record video**, והתגית, הצורה
+   והטקסט לעריכה עם **Save** / ‏**Undo changes** / ‏**Delete**. אפשר לשנות את הצורה רק כל עוד אין לרשומה סרטון (גם
+   השרת מסרב).
+3. **Upload video** ✅: אותה העלאה בחלקים, דחיסה בשרת (ffmpeg, ‏H.264 CRF 28, לגודל של הצורה), פוסטר וכלל "סרטון אחד
+   בכל פעם" כמו ב-2.7 סעיף 5. קובץ שהועלה נכנס בשלמותו לצורה (פסים שחורים אם צריך). נשמר ב-R2 בשם
+   `general/video-<id>-<shape>.mp4` + ‏`.jpg`, לפי ה-id של השורה, כך שאפשר לשנות את התגית. כשהוא נשמר מתעדכן
+   `video_updated_at`; הוא גם ה-`?v=` של הכתובת, כך שסרטון שהוחלף לעולם אינו מוגש ממטמון.
+4. **Record video** ✅: המקליט של 2.7 סעיף 8 בצורה של הרשומה — התצוגה המקדימה, קנבס האפקטים (רקע, מיתוג) וקווי
+   המסגור מקבלים את הצורה; הטקסט של הרשומה הוא טקסט הטלפרומפטר. הקלטה נחתכת מהמרכז לצורה.
+5. **Delete** ✅ (אחרי אישור): מוחק מ-R2 את הסרטון והפוסטר, ואז את השורה. נדחה כל עוד הסרטון שלה בעיבוד.
+6. **שימוש בקוד** ✅: ‏`general_video(tag, prefer=("portrait", "square", "landscape"))` מחזיר
+   `{shape, url, poster, caption}` או None; ‏`general_videos(tag)` מחזיר את כל הצורות השמורות. שתיהן זמינות גם
+   בתבניות. מוחזרות רק רשומות עם סרטון שמור. תוצאת חיפוש נשמרת 60 שניות בכל worker של השרת (שינוי בעמוד הניהול מנקה
+   אותה באותו worker), כך שהעמודים מציגים שינוי תוך דקה. אם הטבלה חסרה או שאי אפשר לקרוא את מסד הנתונים, החיפוש אינו
+   מחזיר דבר והעמוד משתמש בברירת המחדל שלו.
+7. עד שמריצים את `docs/sql/2026-12-29_general_videos.sql`, העמוד מציין זאת וההוספה כבויה.
+
 ## 3. קלט נדרש מהמשתמש
 
 | קלט | Tertiary I/II | סקנדרית, שמש מתקדמת | ירח בטרנזיט | פורמט וכללים |
@@ -1132,7 +1199,12 @@ Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). 
   OpenStreetMap, מיועד לחיפוש תוך כדי הקלדה), מקומות בלבד (ערים, יישובים, אזורים, מחוזות, מדינות), עד 6 תוצאות בלי
   שמות כפולים, באנגלית. **עברית** ✅: חיפוש עם אותיות עבריות מקבל את השם המקומי של כל מקום, שבישראל הוא בעברית
   ("הרצ" ← "הרצליה, מחוז תל אביב, ישראל"); ❌ מקומות בחו"ל לא נמצאים לפי שמם העברי ("לונדון" לא מוצא את לונדון),
-  כי ל-Photon אין שמות בעברית. התיבה והרשימה עוקבות אחרי כיוון ההקלדה. אם Photon נכשל, מנסים את Nominatim ‏(OpenStreetMap); השירות החינמי של Nominatim אוסר השלמה
+  כי ל-Photon אין שמות בעברית. התיבה והרשימה עוקבות אחרי כיוון ההקלדה. **מקומות בחו"ל בעברית** ✅ (כש-`LOCATIONIQ_API_KEY`
+  מוגדר ב-Render): חיפוש בעברית עובר קודם דרך השרת (`/geocode?source=locationiq`) להשלמה האוטומטית של LocationIQ (נתוני
+  OpenStreetMap, ששומרים שמות בעברית: "לונדון" ← לונדון), עם בקשה לשמות בעברית; נשמרים רק מקומות (יישובים, ערים,
+  אזורים, מדינות). המפתח נשאר בשרת (התוכנית החינמית לא מאפשרת להגביל אותו לאתר). כשהרשימה הגיעה מ-LocationIQ, בסופה
+  מופיע "Search by LocationIQ.com" (דרישה של התוכנית החינמית, 5,000 בקשות ביום). בלי המפתח, או כש-LocationIQ לא מוצא
+  דבר או נכשל, משתמשים ב-Photon כמו למעלה. אם Photon נכשל, מנסים את Nominatim ‏(OpenStreetMap); השירות החינמי של Nominatim אוסר השלמה
   אוטומטית וחוסם כתובות של שרתים משותפים, ולכן הוא רק גיבוי. אם שניהם נכשלים הרשימה נשארת סגורה (השרת מחזיר 503
   ורושם ביומן את התשובה שקיבל). הגיבוי של Nominatim עונה לחיפוש בעברית בעברית.
 
@@ -1421,6 +1493,8 @@ Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). 
   הכתובת אושרה. ההסרה מהעדכונים אוטומטית דרך הקישור שבכל עדכון ✅ (`updates_active`, ‏`unsubscribed_at`); אין ביטול
   אוטומטי של ההסכמה לדיוור או מחיקה ❌; בקשות כאלה מגיעות לכתובת שב-`EMAIL_OF_CONSENT`, המוצגת בהודעה שבעמוד.
   ❓ ראו סעיף 9.
+- **סרטונים כלליים** ✅: ‏`/admin/general-videos` ‏(2.10) מוסיף, עורך ומוחק שורות ב-`tbl_general_videos`, והעלאה
+  מעדכנת את `video_updated_at`; ‏`/lp/moon` קורא ממנה כדי למצוא את סרטון הפתיחה שלו (התגית `lp-moon-intro`).
 - **נמעני מיילים לבדיקה ויומן שליחות** ✅: עמוד הניהול (2.5) מוסיף, עורך ומוחק שורות ב-`tbl_test_recipients`.
   משימת ה-Cron ‏(5.7) מעדכנת את `last_run` ומוסיפה שורה ל-`tbl_test_email_log` בכל ניסיון.
 - **מיילי עדכון** ✅: משימת ה-Cron ‏(5.8) מעדכנת את `last_update_key` ב-`tbl_landing_emails` ומוסיפה שורה
@@ -1440,7 +1514,7 @@ Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). 
 - מסד הנתונים: Supabase PostgreSQL. פרטי החיבור נלקחים ממשתנה הסביבה `ASTRO_DB_URL`.
   אם הוא חסר, התחזיות מציגות שגיאה, אבל החישובים ממשיכים לעבוד.
 - טבלאות בשימוש: חמשת זוגות טבלאות המיפוי והטקסטים שבסעיף 6, `tbl_landing_emails`, `tbl_landing_email_log`, `tbl_test_recipients`,
-  `tbl_test_email_log`, ו-`tbl_signs` (שמות המזלות; משמשת רק את עמוד הבדיקה `/signs`).
+  `tbl_test_email_log`, ‏`tbl_general_videos` ‏(2.10), ו-`tbl_signs` (שמות המזלות; משמשת רק את עמוד הבדיקה `/signs`).
 - החישובים עצמם **אינם** משתמשים במסד הנתונים. רק טקסטי התחזית מגיעים ממנו.
 - פרטי המבנה: `docs/database-schema.md`.
 

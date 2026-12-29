@@ -1,7 +1,8 @@
 /* Admin recorder effects (used by static/admin/recorder.js).
  *
- * Draws the camera's centre square into a 720×720 canvas with a background and branding; that canvas is what
- * is recorded (canvas.captureStream), so the preview shows exactly what is saved.
+ * Draws the centre of the camera picture into a canvas of the video's shape (720×720 square by default;
+ * fx.setSize(720, 1280) for 9:16, fx.setSize(1280, 720) for 16:9) with a background and branding; that canvas is
+ * what is recorded (canvas.captureStream), so the preview shows exactly what is saved.
  *   Background: none · blur · image · green screen (a real green / blue cloth behind you)
  *   Branding:   logo (default: the site's crescent logo, replaceable) · site address · title for the first seconds
  * Blur and Image cut the person out with MediaPipe's selfie segmenter (static/admin/vendor/mediapipe/, about
@@ -10,10 +11,11 @@
  *
  *   const fx = AdminRecorderFx.create();  fx.setVideo(videoElement);  fx.set({ bg: 'blur', ... });  fx.start();
  *   fx.view (canvas to show) · fx.stream() (MediaStream of the recorded canvas) · fx.needsCanvas()
+ *   paintExample(id, w, h) paints an example background at that size; drawCover(ctx, src, w, h) fills w×h with src.
  */
 (function () {
   'use strict';
-  const OUT = 720;   // recorded size; the server keeps 720×720
+  const OUT = 720;   // short side of the recorded canvas; the server keeps the same size
   const SEG = 256;   // the selfie segmenter works at 256×256
   const HERE = ((document.currentScript && document.currentScript.src) || '/static/admin/recorder-fx.js').replace(/[^/]*$/, '');
   const MP = HERE + 'vendor/mediapipe/';
@@ -32,10 +34,11 @@
 
   function random(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
 
-  function stars(x, count, seed, maxY) {
+  function stars(x, count, seed, maxY, w, h) {
     const r = random(seed);
+    count = Math.round(count * w * h / (OUT * OUT));  // the same density at any size
     for (let i = 0; i < count; i++) {
-      const px = r() * OUT, py = r() * OUT * (maxY || 1), size = 0.4 + r() * r() * 1.9;
+      const px = r() * w, py = r() * h * (maxY || 1), size = 0.4 + r() * r() * 1.9;
       const tint = r();
       x.globalAlpha = 0.3 + r() * 0.7;
       x.fillStyle = tint < 0.12 ? '#c4b5fd' : tint < 0.2 ? '#fde68a' : '#ffffff';
@@ -49,57 +52,68 @@
     x.globalAlpha = 1;
   }
 
-  function paintExample(id) {
-    const c = mk(OUT), x = ctx2d(c);
+  // Painted at w×h (the recorded size): positions are fractions of the canvas, sizes follow its short side
+  function paintExample(id, w, h) {
+    w = w || OUT; h = h || w;
+    const c = mk(w, h), x = ctx2d(c), k = Math.min(w, h) / OUT;
     const linear = stops => {
-      const g = x.createLinearGradient(0, 0, 0, OUT);
+      const g = x.createLinearGradient(0, 0, 0, h);
       stops.forEach(([at, col]) => g.addColorStop(at, col));
-      x.fillStyle = g; x.fillRect(0, 0, OUT, OUT);
+      x.fillStyle = g; x.fillRect(0, 0, w, h);
     };
     const radial = (cx, cy, r, stops) => {
       const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
       stops.forEach(([at, col]) => g.addColorStop(at, col));
-      x.fillStyle = g; x.fillRect(0, 0, OUT, OUT);
+      x.fillStyle = g; x.fillRect(0, 0, w, h);
     };
     if (id === 'moon') {
       linear([[0, '#050515'], [1, '#1c1844']]);
-      stars(x, 150, 11);
-      radial(560, 150, 300, [[0, 'rgba(240,192,96,0.38)'], [0.35, 'rgba(240,192,96,0.12)'], [1, 'rgba(240,192,96,0)']]);
-      const m = mk(OUT), mx = ctx2d(m);
+      stars(x, 150, 11, 1, w, h);
+      const mx0 = w * 0.78, my0 = Math.min(h * 0.21, 150 * k * 1.4);
+      radial(mx0, my0, 300 * k, [[0, 'rgba(240,192,96,0.38)'], [0.35, 'rgba(240,192,96,0.12)'], [1, 'rgba(240,192,96,0)']]);
+      const m = mk(w, h), mx = ctx2d(m);
       mx.fillStyle = '#f0c060';
-      mx.beginPath(); mx.arc(560, 150, 74, 0, Math.PI * 2); mx.fill();
+      mx.beginPath(); mx.arc(mx0, my0, 74 * k, 0, Math.PI * 2); mx.fill();
       mx.globalCompositeOperation = 'destination-out';
-      mx.beginPath(); mx.arc(596, 126, 66, 0, Math.PI * 2); mx.fill();
+      mx.beginPath(); mx.arc(mx0 + 36 * k, my0 - 24 * k, 66 * k, 0, Math.PI * 2); mx.fill();
       x.drawImage(m, 0, 0);
     } else if (id === 'violet') {
-      x.fillStyle = '#0b0b1e'; x.fillRect(0, 0, OUT, OUT);
-      radial(360, 300, 560, [[0, '#7c3aed'], [0.45, '#3b1d8f'], [1, '#0b0b1e']]);
-      stars(x, 60, 3);
+      x.fillStyle = '#0b0b1e'; x.fillRect(0, 0, w, h);
+      radial(w / 2, h * 300 / OUT, 560 * Math.max(w, h) / OUT, [[0, '#7c3aed'], [0.45, '#3b1d8f'], [1, '#0b0b1e']]);
+      stars(x, 60, 3, 1, w, h);
     } else if (id === 'dawn') {
       linear([[0, '#0f0c2e'], [0.45, '#4c1d95'], [0.8, '#c2410c'], [1, '#f59e0b']]);
-      stars(x, 120, 5, 0.42);
+      stars(x, 120, 5, 0.42, w, h);
     } else if (id === 'zodiac') {
-      radial(360, 360, 520, [[0, '#231a52'], [1, '#07071a']]);
-      stars(x, 110, 17);
+      const cx = w / 2, cy = h / 2;
+      radial(cx, cy, 520 * Math.max(w, h) / OUT, [[0, '#231a52'], [1, '#07071a']]);
+      stars(x, 110, 17, 1, w, h);
       x.strokeStyle = 'rgba(196,181,253,0.38)'; x.lineWidth = 2;
-      [300, 238].forEach(r => { x.beginPath(); x.arc(360, 360, r, 0, Math.PI * 2); x.stroke(); });
-      x.font = `34px "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols", ${FONT}`;
+      [300, 238].forEach(r => { x.beginPath(); x.arc(cx, cy, r * k, 0, Math.PI * 2); x.stroke(); });
+      x.font = `${Math.round(34 * k)}px "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols", ${FONT}`;
       x.textAlign = 'center'; x.textBaseline = 'middle';
       for (let i = 0; i < 12; i++) {
         const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
         x.beginPath();
-        x.moveTo(360 + Math.cos(a) * 238, 360 + Math.sin(a) * 238);
-        x.lineTo(360 + Math.cos(a) * 300, 360 + Math.sin(a) * 300);
+        x.moveTo(cx + Math.cos(a) * 238 * k, cy + Math.sin(a) * 238 * k);
+        x.lineTo(cx + Math.cos(a) * 300 * k, cy + Math.sin(a) * 300 * k);
         x.stroke();
         const b = a + Math.PI / 12;
         x.fillStyle = 'rgba(240,192,96,0.75)';
-        x.fillText(String.fromCodePoint(0x2648 + i) + '︎', 360 + Math.cos(b) * 269, 360 + Math.sin(b) * 269);
+        x.fillText(String.fromCodePoint(0x2648 + i) + '︎', cx + Math.cos(b) * 269 * k, cy + Math.sin(b) * 269 * k);
       }
     } else {  // night
       linear([[0, '#03030f'], [0.6, '#141038'], [1, '#2a1d5c']]);
-      stars(x, 330, 7);
+      stars(x, 330, 7, 1, w, h);
     }
     return c;
+  }
+
+  // Fill w×h of a context with src, cut to the same shape from its centre (no stretching)
+  function drawCover(x, src, w, h) {
+    const sw0 = src.width, sh0 = src.height, s = Math.max(w / sw0, h / sh0);
+    const sw = w / s, sh = h / s;
+    x.drawImage(src, (sw0 - sw) / 2, (sh0 - sh) / 2, sw, sh, 0, 0, w, h);
   }
 
   // An image file → canvas: cover = fill a square of `size` (backgrounds), else fit inside `size` (logos)
@@ -163,7 +177,8 @@
     let video = null, running = false, handle = 0, usingVfc = false, mirror = false;
     let bgImage = null, logo = null, defaultLogo = null, titleAlpha = () => 1;
     let seg = null, segDelegate = '', segState = 'none', segError = '', segCost = 0, segFrames = 0, haveMask = false, lastTs = 0;
-    let keyRes = OUT, keyCost = 0, frameNo = 0;
+    let W = OUT, H = OUT;                       // recorded size (setSize)
+    let keyScale = 1, keyCost = 0, frameNo = 0;
     let onStatus = () => {};
 
     urlToCanvas(LOGO_URL, 256).then(c => { defaultLogo = c; onStatus(); }).catch(() => { /* no default logo: drawn without it */ });
@@ -214,15 +229,18 @@
       } catch (e) { segDelegate = 'GPU'; }
     }
 
+    // The centre of the camera picture with the video's shape: [x, y, width, height]
     function crop() {
-      const vw = video.videoWidth, vh = video.videoHeight, s = Math.min(vw, vh);
-      return [(vw - s) / 2, (vh - s) / 2, s];
+      const vw = video.videoWidth, vh = video.videoHeight, r = W / H;
+      let cw = vw, ch = vh;
+      if (vw / vh > r) cw = vh * r; else ch = vw / r;
+      return [(vw - cw) / 2, (vh - ch) / 2, cw, ch];
     }
 
     // Person mask from the segmenter: confidence 0..1 (mask 0 = the person), edge = how soft the cut is
-    function segment(cx, cy, s) {
+    function segment(cx, cy, cw, ch) {
       if (segFrames > 10 && segCost > 45 && frameNo % 2) return;  // slow device: every other frame, keep the last mask
-      sx.drawImage(video, cx, cy, s, s, 0, 0, SEG, SEG);
+      sx.drawImage(video, cx, cy, cw, ch, 0, 0, SEG, SEG);
       const t = performance.now();
       lastTs = Math.max(lastTs + 1, Math.round(t));
       try {
@@ -259,11 +277,12 @@
     }
 
     // Green / blue screen: key the colour out at full size, and take the colour's spill off the edges
-    function keyOut(cx, cy, s) {
-      if (person.width !== keyRes) { person.width = person.height = keyRes; }
+    function keyOut(cx, cy, cw, ch) {
+      const kw = Math.round(W * keyScale), kh = Math.round(H * keyScale);
+      if (person.width !== kw || person.height !== kh) { person.width = kw; person.height = kh; }
       const t = performance.now();
-      px.drawImage(video, cx, cy, s, s, 0, 0, keyRes, keyRes);
-      const img = px.getImageData(0, 0, keyRes, keyRes), d = img.data;
+      px.drawImage(video, cx, cy, cw, ch, 0, 0, kw, kh);
+      const img = px.getImageData(0, 0, kw, kh), d = img.data;
       const blue = o.key === 'blue', lo = 70 - o.tol * 0.6, width = 12 + o.edge * 5;
       for (let i = 0; i < d.length; i += 4) {
         const r = d[i], g = d[i + 1], b = d[i + 2];
@@ -279,21 +298,25 @@
       px.putImageData(img, 0, 0);
       const cost = performance.now() - t;
       keyCost = keyCost ? keyCost * 0.85 + cost * 0.15 : cost;
-      if (keyCost > 40 && keyRes === OUT) { keyRes = 480; keyCost = 0; }  // a slow phone: key at a lower size
+      if (keyCost > 40 && keyScale === 1) { keyScale = 2 / 3; keyCost = 0; }  // a slow phone: key at a lower size
     }
 
-    function blurInto(x, cx, cy, s) {
-      const t = Math.max(8, Math.round(OUT / (4 + o.blur * 3)));
-      if (tiny.width !== t) { tiny.width = tiny.height = t; mid.width = mid.height = t * 3; tx.imageSmoothingQuality = mdx.imageSmoothingQuality = 'high'; }
-      tx.drawImage(video, cx, cy, s, s, 0, 0, t, t);
-      mdx.drawImage(tiny, 0, 0, t * 3, t * 3);
-      x.drawImage(mid, 0, 0, OUT, OUT);
+    function blurInto(x, cx, cy, cw, ch) {
+      const t = Math.max(8, Math.round(OUT / (4 + o.blur * 3))), m = Math.min(W, H);
+      const tw = Math.round(t * W / m), th = Math.round(t * H / m);
+      if (tiny.width !== tw || tiny.height !== th) {
+        tiny.width = tw; tiny.height = th; mid.width = tw * 3; mid.height = th * 3;
+        tx.imageSmoothingQuality = mdx.imageSmoothingQuality = 'high';
+      }
+      tx.drawImage(video, cx, cy, cw, ch, 0, 0, tw, th);
+      mdx.drawImage(tiny, 0, 0, tw * 3, th * 3);
+      x.drawImage(mid, 0, 0, W, H);
     }
 
-    function drawBackground(x, cx, cy, s) {
-      if (o.bg === 'blur') { blurInto(x, cx, cy, s); return; }
-      if (bgImage) x.drawImage(bgImage, 0, 0, OUT, OUT);
-      else { x.fillStyle = '#0b0b1e'; x.fillRect(0, 0, OUT, OUT); }
+    function drawBackground(x, cx, cy, cw, ch) {
+      if (o.bg === 'blur') { blurInto(x, cx, cy, cw, ch); return; }
+      if (bgImage) drawCover(x, bgImage, W, H);
+      else { x.fillStyle = '#0b0b1e'; x.fillRect(0, 0, W, H); }
     }
 
     // Sets the largest font (from size down) at which the text fits; returns that size in px
@@ -304,7 +327,7 @@
     }
 
     function pill(x, text, cx, cy, size, weight, bg) {
-      const f = fitFont(x, text, size, weight, OUT - 80);
+      const f = fitFont(x, text, size, weight, W - 80);
       const w = x.measureText(text).width, h = f * 1.6;
       x.fillStyle = bg;
       x.beginPath();
@@ -321,58 +344,58 @@
       const m = 22;
       const lc = logo || defaultLogo;
       if (o.logo && lc) {
-        const w = OUT * o.logoSize / 100, h = w * lc.height / lc.width;
+        const w = Math.min(W, H) * o.logoSize / 100, h = w * lc.height / lc.width;
         const left = o.logoCorner === 'tl' || o.logoCorner === 'bl', top = o.logoCorner === 'tl' || o.logoCorner === 'tr';
         x.globalAlpha = 0.92;
-        x.drawImage(lc, left ? m : OUT - m - w, top ? m : OUT - m - h, w, h);
+        x.drawImage(lc, left ? m : W - m - w, top ? m : H - m - h, w, h);
         x.globalAlpha = 1;
       }
       x.shadowBlur = 0;
       const addr = o.addr && o.addrText.trim();
-      if (addr) pill(x, addr, OUT / 2, OUT - 40, 24, 600, 'rgba(15,15,40,0.62)');
+      if (addr) pill(x, addr, W / 2, H - 40, 24, 600, 'rgba(15,15,40,0.62)');
       const a = o.title && o.titleText.trim() ? titleAlpha() : 0;
       if (a > 0) {
         x.globalAlpha = a;
-        const y = OUT - (addr ? 112 : 70);
-        fitFont(x, o.titleText.trim(), 36, 700, OUT - 120);
-        const w = Math.min(OUT - 60, x.measureText(o.titleText.trim()).width + 70), h = 64;
+        const y = H - (addr ? 112 : 70);
+        fitFont(x, o.titleText.trim(), 36, 700, W - 120);
+        const w = Math.min(W - 60, x.measureText(o.titleText.trim()).width + 70), h = 64;
         x.fillStyle = 'rgba(15,15,40,0.74)';
-        x.fillRect(OUT / 2 - w / 2, y - h / 2, w, h);
+        x.fillRect(W / 2 - w / 2, y - h / 2, w, h);
         x.fillStyle = '#a78bfa';
-        x.fillRect(OUT / 2 - w / 2, y - h / 2, 6, h);
+        x.fillRect(W / 2 - w / 2, y - h / 2, 6, h);
         x.fillStyle = '#ffffff';
-        x.fillText(o.titleText.trim(), OUT / 2, y + 1);
+        x.fillText(o.titleText.trim(), W / 2, y + 1);
         x.globalAlpha = 1;
       }
       x.restore();
     }
 
     function draw() {
-      const [cx, cy, s] = crop();
+      const [cx, cy, cw, ch] = crop();
       frameNo++;
       let cut = null;
-      if (needsSegmenter() && segState === 'ready') { segment(cx, cy, s); if (haveMask && segState === 'ready') cut = mask; }
-      if (o.bg === 'green') keyOut(cx, cy, s);
+      if (needsSegmenter() && segState === 'ready') { segment(cx, cy, cw, ch); if (haveMask && segState === 'ready') cut = mask; }
+      if (o.bg === 'green') keyOut(cx, cy, cw, ch);
       if (o.bg === 'green') {
-        drawBackground(bx, cx, cy, s);
-        bx.drawImage(person, 0, 0, OUT, OUT);
+        drawBackground(bx, cx, cy, cw, ch);
+        bx.drawImage(person, 0, 0, W, H);
       } else if (cut) {
-        drawBackground(bx, cx, cy, s);
-        if (person.width !== OUT) person.width = person.height = OUT;
+        drawBackground(bx, cx, cy, cw, ch);
+        if (person.width !== W || person.height !== H) { person.width = W; person.height = H; }
         px.globalCompositeOperation = 'source-over';
-        px.clearRect(0, 0, OUT, OUT);
-        px.drawImage(video, cx, cy, s, s, 0, 0, OUT, OUT);
+        px.clearRect(0, 0, W, H);
+        px.drawImage(video, cx, cy, cw, ch, 0, 0, W, H);
         px.globalCompositeOperation = 'destination-in';
-        px.drawImage(cut, 0, 0, OUT, OUT);
+        px.drawImage(cut, 0, 0, W, H);
         px.globalCompositeOperation = 'source-over';
         bx.drawImage(person, 0, 0);
       } else {
-        bx.drawImage(video, cx, cy, s, s, 0, 0, OUT, OUT);
+        bx.drawImage(video, cx, cy, cw, ch, 0, 0, W, H);
       }
       ox.drawImage(base, 0, 0);
       brand(ox);
       if (mirror) {
-        vx.setTransform(-1, 0, 0, 1, OUT, 0);
+        vx.setTransform(-1, 0, 0, 1, W, 0);
         vx.drawImage(base, 0, 0);
         vx.setTransform(1, 0, 0, 1, 0, 0);
         brand(vx);
@@ -399,6 +422,15 @@
       get options() { return { ...o }; },
       segmenterState: () => ({ state: segState, error: segError, delegate: segDelegate, ms: Math.round(segCost) }),
       setVideo(v) { video = v; },
+      // The recorded size: 720×720 (square), 720×1280 (9:16) or 1280×720 (16:9); set before start()
+      setSize(w, h) {
+        if (w === W && h === H) return;
+        W = w; H = h;
+        [out, view, base, person].forEach(c => { c.width = W; c.height = H; });
+        [ox, vx, bx, px].forEach(c => { c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; });
+        keyScale = 1; keyCost = 0; haveMask = false; prevAlpha.fill(0);
+      },
+      get size() { return [W, H]; },
       setMirror(b) { mirror = !!b; },
       setBackground(c) { bgImage = c; },
       setLogo(c) { logo = c; },
@@ -406,7 +438,7 @@
       onStatus(fn) { onStatus = fn || (() => {}); },
       start() {
         if (running) return;
-        running = true; haveMask = false; prevAlpha.fill(0); keyCost = 0;
+        running = true; haveMask = false; prevAlpha.fill(0); keyCost = 0; keyScale = 1;
         schedule();
       },
       stop() {
@@ -418,5 +450,5 @@
     };
   }
 
-  window.AdminRecorderFx = { supported, create, EXAMPLES, paintExample, fileToCanvas, OUT };
+  window.AdminRecorderFx = { supported, create, EXAMPLES, paintExample, fileToCanvas, drawCover, OUT };
 })();

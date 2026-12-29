@@ -70,7 +70,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='admin/recorder.css') }}">
 </head>
 <body>
-  <nav><a href="{{ url_for('admin_subscribers') }}">Landing subscribers</a><a href="{{ url_for('admin_recipients') }}">Test recipients</a><a href="{{ url_for('admin_moon_forecasts') }}">Moon forecasts</a><a href="{{ url_for('admin_tertiary1_forecasts') }}">Tertiary I forecasts</a><a href="{{ url_for('admin_tertiary2_forecasts') }}">Tertiary II forecasts</a><a href="{{ url_for('admin_secondary_forecasts') }}">Secondary forecasts</a><a href="{{ url_for('admin_progressed_sun_forecasts') }}">Progressed Sun forecasts</a><a href="/lp/moon">Landing page</a></nav>
+  <nav><a href="{{ url_for('admin_subscribers') }}">Landing subscribers</a><a href="{{ url_for('admin_recipients') }}">Test recipients</a><a href="{{ url_for('admin_moon_forecasts') }}">Moon forecasts</a><a href="{{ url_for('admin_tertiary1_forecasts') }}">Tertiary I forecasts</a><a href="{{ url_for('admin_tertiary2_forecasts') }}">Tertiary II forecasts</a><a href="{{ url_for('admin_secondary_forecasts') }}">Secondary forecasts</a><a href="{{ url_for('admin_progressed_sun_forecasts') }}">Progressed Sun forecasts</a><a href="{{ url_for('admin_general_videos') }}">General videos</a><a href="/lp/moon">Landing page</a></nav>
   <h1>&#9790; {{ tech.label }} forecasts</h1>
   <p class="sub">The 360 sign + degree results of {{ tech.label }} share {{ text_count }} texts.
     Each card is one text (<code>{{ tech.texts_table }}</code>, by <code>forecast_id</code>) and lists the signs

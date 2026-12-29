@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>General videos — Admin</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: 'Segoe UI', sans-serif; background: #0f0f1e; color: #e0e0f0; margin: 0; padding: 1.5rem; }
+    h1 { color: #a78bfa; margin-top: 0; }
+    h2 { color: #a78bfa; font-size: 1.2rem; margin: 0 0 0.8rem; }
+    a { color: #7c6fcd; }
+    nav { margin-bottom: 1rem; font-size: 0.9rem; }
+    nav a { margin-right: 1rem; }
+    code { background: #16162e; border: 1px solid #2e2e5e; border-radius: 3px; padding: 0 0.3rem; font-size: 0.85em; }
+    .sub { color: #a0a0c8; font-size: 0.85rem; max-width: 70rem; }
+    .notice { background: #3a2e12; border: 1px solid #5e4a1a; color: #f0b429; border-radius: 6px; padding: 0.6rem 0.9rem; font-size: 0.85rem; margin-bottom: 1rem; }
+    section { margin-bottom: 2rem; }
+    .panel { background: #16162e; border: 1px solid #2e2e5e; border-radius: 8px; padding: 1rem 1.2rem; }
+    table.tags { border-collapse: collapse; font-size: 0.85rem; }
+    table.tags td, table.tags th { text-align: left; padding: 0.3rem 0.8rem 0.3rem 0; vertical-align: top; }
+    table.tags th { color: #a0a0c8; font-weight: 600; }
+    form.add { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.7rem 1rem; align-items: end; }
+    form.add .wide { grid-column: 1 / -1; }
+    label.field { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8rem; color: #a0a0c8; }
+    input[type=text], select, textarea { width: 100%; padding: 0.45rem 0.6rem; background: #0f0f1e; color: #e0e0f0; border: 1px solid #3a3a6e;
+                                         border-radius: 4px; font: 0.95rem 'Segoe UI', Arial, sans-serif; color-scheme: dark; }
+    input[type=text]:focus, select:focus, textarea:focus { border-color: #a78bfa; outline: none; }
+    textarea { min-height: 90px; resize: vertical; line-height: 1.5; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 1rem; align-items: start; }
+    .card { background: #16162e; border: 1px solid #2e2e5e; border-radius: 8px; padding: 1rem 1.2rem; display: flex; flex-direction: column; gap: 0.7rem; }
+    .card.is-dirty { border-color: #f0b429; }
+    .card.is-new { box-shadow: 0 0 0 2px #a78bfa; }
+    .card h3 { margin: 0; font-size: 1rem; color: #c4b5fd; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; word-break: break-all; }
+    .tag { font-size: 0.72rem; padding: 0.05rem 0.4rem; border-radius: 3px; background: #2e2e5e; color: #c4b5fd; font-weight: normal; }
+    .tag.warn { background: #5e4a1a; color: #f0b429; }
+    .tag.ok { background: #14432a; color: #4ade80; }
+    .uses { margin: -0.3rem 0 0; font-size: 0.8rem; color: #a0a0c8; }
+    /* The preview in the entry's shape: --r = width / height */
+    .player { width: min(100%, calc(380px * var(--r, 1))); aspect-ratio: var(--ar, 1); margin: 0 auto; }
+    .player video, .player .none { width: 100%; height: 100%; display: block; background: #000; border-radius: 6px; }
+    .player .none { display: grid; place-items: center; background: #0f0f1e; border: 1px dashed #3a3a6e; color: #a0a0c8; font-size: 0.85rem; }
+    .files { font-size: 0.75rem; color: #a0a0c8; word-break: break-all; }
+    .when { font-size: 0.75rem; color: #a0a0c8; }
+    .row, .bar { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+    .row button { flex: 1; }
+    .bar .count { margin-left: auto; font-size: 0.75rem; color: #a0a0c8; }
+    .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+    button { background: #7c6fcd; color: #fff; border: 0; border-radius: 4px; padding: 0.45rem 0.9rem; cursor: pointer; font-size: 0.85rem; }
+    button.secondary { background: #2e2e5e; }
+    button.danger { background: #5e1f2a; color: #fca5a5; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    .status { font-size: 0.8rem; min-height: 1.1em; }
+    .status.ok { color: #4ade80; } .status.err { color: #f87171; } .status.dirty { color: #f0b429; }
+    .progress { height: 6px; background: #2e2e5e; border-radius: 3px; overflow: hidden; }
+    .progress > div { height: 100%; width: 0; background: #a78bfa; transition: width 0.3s; }
+    .snippet { font-size: 0.75rem; color: #a0a0c8; }
+    .empty { color: #a0a0c8; font-size: 0.9rem; }
+    @media (max-width: 640px) {
+      body { padding: 1rem; }
+      .cards { grid-template-columns: 1fr; }
+    }
+  </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='admin/recorder.css') }}">
+</head>
+<body>
+  <nav><a href="{{ url_for('admin_subscribers') }}">Landing subscribers</a><a href="{{ url_for('admin_recipients') }}">Test recipients</a><a href="{{ url_for('admin_moon_forecasts') }}">Moon forecasts</a><a href="{{ url_for('admin_tertiary1_forecasts') }}">Tertiary I forecasts</a><a href="{{ url_for('admin_tertiary2_forecasts') }}">Tertiary II forecasts</a><a href="{{ url_for('admin_secondary_forecasts') }}">Secondary forecasts</a><a href="{{ url_for('admin_progressed_sun_forecasts') }}">Progressed Sun forecasts</a><a href="{{ url_for('admin_general_videos') }}">General videos</a><a href="/lp/moon">Landing page</a></nav>
+  <h1>&#9654; General videos</h1>
+  <p class="sub">Videos that are not forecasts (intros, explanations, …). Each entry has a <b>tag</b> — the name the
+    code finds the video by — a <b>shape</b> and a <b>text</b> that is shown under the video. A tag can have one video
+    per shape (square, 9:16, 16:9): a page then picks the shape that suits the screen. Add an entry, then upload or
+    record its video. The video is shrunk on the server (square 720&times;720, 9:16 720&times;1280, 16:9
+    1280&times;720, H.264), a poster frame is made, and both are stored in the Cloudflare R2 bucket as
+    <code>general/video-&lt;id&gt;-&lt;shape&gt;.mp4</code>. Pages show a new video or text within a minute.
+    Only one video is processed at a time, also across the forecast pages. Dates are Israel time.</p>
+  <p class="sub"><b>Upload video</b> takes a file of any shape and fits it whole into the entry's shape (black bars
+    if needed): export it in the right shape for the best result. <b>Record video</b> films it with the camera in the
+    entry's shape, with the entry's text as a teleprompter, and the same background, branding and trim options as the
+    forecast pages. In the code: <code>general_video('tag')</code> (Python or a template) gives
+    <code>url</code>, <code>poster</code>, <code>caption</code> and <code>shape</code>, or None.</p>
+  {% if not has_table %}
+  <div class="notice">The table for general videos does not exist yet: run <code>{{ sql_file }}</code> once in the
+    Supabase SQL editor, then reload this page.</div>
+  {% endif %}
+  {% if upload_problems %}
+  <div class="notice">Video upload is off: {{ upload_problems | join('; ') }}.</div>
+  {% endif %}
+
+  <section>
+    <h2>Tags the code uses</h2>
+    <div class="panel">
+      <table class="tags">
+        <tr><th>Tag</th><th>Where</th><th>Video</th></tr>
+        {% for t in code_tags %}
+        <tr><td><code>{{ t.tag }}</code></td><td>{{ t.use }}</td>
+          <td>{% if t.has_video %}<span class="tag ok">yes</span>{% else %}<span class="tag warn">not yet</span>{% endif %}</td></tr>
+        {% endfor %}
+      </table>
+      <p class="sub" style="margin-bottom:0">Any other tag can be added here too; a page shows it once its code asks for that tag.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Add a video</h2>
+    <form class="panel add" id="add-form">
+      <label class="field">Tag
+        <input type="text" id="add-tag" list="code-tags" maxlength="{{ tag_max }}" required
+               placeholder="e.g. lp-moon-intro" autocomplete="off" spellcheck="false" {% if not has_table %}disabled{% endif %}>
+      </label>
+      <datalist id="code-tags">{% for t in code_tags %}<option value="{{ t.tag }}">{% endfor %}</datalist>
+      <label class="field">Shape
+        <select id="add-shape" {% if not has_table %}disabled{% endif %}>
+          {% for value, label in shapes.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="field wide">Text under the video (optional)
+        <textarea id="add-caption" dir="auto" maxlength="{{ caption_max }}" {% if not has_table %}disabled{% endif %}></textarea>
+      </label>
+      <div class="bar wide">
+        <button type="submit" id="add-btn" {% if not has_table %}disabled{% endif %}>Add</button>
+        <span class="status" id="add-status" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+  </section>
+
+  <section>
+    <h2>Videos</h2>
+    <p class="empty" id="no-cards" hidden>No general videos yet.</p>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <template id="card-tpl">
+    <article class="card">
+      <h3><span data-title></span> <span class="tag" data-shape></span> <span class="tag" data-vtag></span></h3>
+      <p class="uses" data-uses hidden></p>
+      <div class="player" data-player></div>
+      <div class="files" data-files></div>
+      <div class="when" data-vwhen></div>
+      <input type="file" accept="video/*" data-file hidden>
+      <div class="row">
+        <button type="button" class="secondary" data-upload>Upload video</button>
+        <button type="button" class="secondary" data-record>&#9679; Record video</button>
+      </div>
+      <div class="progress" data-progress hidden><div></div></div>
+      <div class="status" data-vstatus role="status" aria-live="polite"></div>
+      <div class="two">
+        <label class="field">Tag <input type="text" data-tag maxlength="{{ tag_max }}" list="code-tags" autocomplete="off" spellcheck="false"></label>
+        <label class="field">Shape <select data-shape-sel>
+          {% for value, label in shapes.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+        </select></label>
+      </div>
+      <label class="field">Text under the video <textarea data-caption dir="auto" maxlength="{{ caption_max }}"></textarea></label>
+      <div class="bar">
+        <button type="button" data-save disabled>Save</button>
+        <button type="button" class="secondary" data-revert disabled>Undo changes</button>
+        <button type="button" class="danger" data-delete>Delete</button>
+        <span class="count" data-count></span>
+      </div>
+      <div class="when" data-swhen></div>
+      <div class="snippet">In the code: <code data-snippet></code></div>
+      <div class="status" data-status role="status" aria-live="polite"></div>
+    </article>
+  </template>
+
+  <script>
+    (function () {
+      'use strict';
+      const $ = id => document.getElementById(id);
+      const CARDS = {{ cards | tojson }};
+      const SHAPES = {{ shapes | tojson }};
+      const RATIO = { square: [1, 1], portrait: [9, 16], landscape: [16, 9] };
+      const UPLOAD_OFF = {{ (upload_problems | length > 0) | tojson }};
+      const CHUNK = {{ chunk_size }};
+      const MAX_MB = {{ max_upload_mb }};
+      const MAX_BYTES = MAX_MB * 1024 * 1024;
+      const URLS = {
+        save: {{ url_for('admin_save_general_video') | tojson }},
+        finish: {{ url_for('admin_general_video_finish') | tojson }},
+        del: {{ url_for('admin_delete_general_video') | tojson }},
+        chunk: {{ url_for('admin_video_chunk') | tojson }},
+        status: {{ url_for('admin_video_status', upload_id='ID') | tojson }},
+      };
+      const list = $('cards');
+      const cards = [];
+      let uploading = 0;
+      const sleep = ms => new Promise(res => setTimeout(res, ms));
+
+      async function postJSON(url, opts) {
+        const r = await fetch(url, opts);
+        let data = {};
+        try { data = await r.json(); } catch (e) { /* not JSON */ }
+        if (!r.ok || data.error) throw new Error(data.error || `Error ${r.status}`);
+        return data;
+      }
+      const jsonBody = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+      async function sendChunk(id, offset, blob) {
+        const url = `${URLS.chunk}?upload_id=${id}&offset=${offset}`;
+        for (let attempt = 1; ; attempt++) {
+          try {
+            return await postJSON(url, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: blob });
+          } catch (err) {
+            if (attempt >= 4) throw err;
+            await sleep(1500 * attempt);
+          }
+        }
+      }
+
+      function syncEmpty() { $('no-cards').hidden = cards.length > 0; }
+
+      // ── One card per entry ──
+      function addCard(data, first) {
+        const node = $('card-tpl').content.firstElementChild.cloneNode(true);
+        const q = sel => node.querySelector(sel);
+        const tagIn = q('[data-tag]'), shapeSel = q('[data-shape-sel]'), capIn = q('[data-caption]');
+        const save = q('[data-save]'), revert = q('[data-revert]'), del = q('[data-delete]');
+        const up = q('[data-upload]'), rec = q('[data-record]'), file = q('[data-file]');
+        const bar = q('[data-progress]'), fill = bar.firstElementChild;
+        let card = data, busy = false;
+
+        function setStatus(msg, cls) { const s = q('[data-status]'); s.textContent = msg; s.className = 'status ' + (cls || ''); }
+        function setVStatus(msg, cls) { const s = q('[data-vstatus]'); s.textContent = msg; s.className = 'status ' + (cls || ''); }
+        function setBar(fraction) { bar.hidden = fraction == null; fill.style.width = `${Math.round((fraction || 0) * 100)}%`; }
+        const values = () => ({ tag: tagIn.value.trim().toLowerCase(), shape: shapeSel.value, caption: capIn.value.replace(/\r\n/g, '\n').trim() });
+        const dirty = () => { const v = values(); return v.tag !== card.tag || v.shape !== card.shape || v.caption !== card.caption; };
+
+        function sync() {
+          const d = dirty();
+          node.classList.toggle('is-dirty', d);
+          save.disabled = busy || !d || !tagIn.value.trim();
+          revert.disabled = busy || !d;
+          del.disabled = busy;
+          up.disabled = rec.disabled = busy || UPLOAD_OFF;
+          shapeSel.disabled = busy || card.has_video;
+          shapeSel.title = card.has_video ? 'The shape is fixed once there is a video' : '';
+          q('[data-count]').textContent = `${capIn.value.length} characters`;
+          if (d) setStatus('Unsaved changes', 'dirty');
+          else if (q('[data-status]').classList.contains('dirty')) setStatus('');
+        }
+
+        // Draw the card from the server's description of it (page load, after save / upload)
+        function render(c) {
+          card = c;
+          node.dataset.id = c.id;
+          const [w, h] = RATIO[c.shape] || [1, 1];
+          const player = q('[data-player]');
+          player.style.setProperty('--ar', `${w} / ${h}`);
+          player.style.setProperty('--r', String(w / h));
+          player.textContent = '';
+          if (c.url) {
+            const v = document.createElement('video');
+            v.controls = true; v.playsInline = true; v.preload = 'none'; v.src = c.url;
+            if (c.poster) v.poster = c.poster;
+            v.setAttribute('aria-label', `${c.tag} video`);
+            player.appendChild(v);
+          } else {
+            const none = document.createElement('div');
+            none.className = 'none'; none.textContent = 'No video yet';
+            player.appendChild(none);
+          }
+          const files = q('[data-files]');
+          files.textContent = '';
+          if (c.url) {
+            const a = document.createElement('a');
+            a.href = c.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = c.target;
+            files.appendChild(a);
+          }
+          q('[data-title]').textContent = c.tag;
+          q('[data-shape]').textContent = c.shape_label;
+          const vtag = q('[data-vtag]');
+          vtag.textContent = c.has_video ? 'video' : 'no video';
+          vtag.className = c.has_video ? 'tag ok' : 'tag warn';
+          const uses = q('[data-uses]');
+          uses.hidden = !c.used_by;
+          uses.textContent = c.used_by ? `Used by the code: ${c.used_by}` : '';
+          q('[data-vwhen]').textContent = c.has_video ? `Video updated: ${c.video_label}` : '';
+          q('[data-swhen]').textContent = `Saved: ${c.saved_label || '—'}`;
+          q('[data-snippet]').textContent = `general_video('${c.tag}')`;
+          up.textContent = `Upload ${c.shape_label} video`;
+          tagIn.value = c.tag; shapeSel.value = c.shape; capIn.value = c.caption;
+          sync();
+        }
+
+        [tagIn, capIn].forEach(n => n.addEventListener('input', sync));
+        shapeSel.addEventListener('change', sync);
+        capIn.addEventListener('keydown', e => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (!save.disabled) save.click(); }
+        });
+        revert.addEventListener('click', () => { render(card); setStatus(''); });
+
+        save.addEventListener('click', async () => {
+          busy = true; sync(); setStatus('Saving…');
+          try {
+            const res = await postJSON(URLS.save, jsonBody({ id: card.id, ...values() }));
+            busy = false;
+            render(res.card);
+            setStatus(`Saved ${new Date().toLocaleTimeString()}`, 'ok');
+          } catch (err) {
+            busy = false; sync();
+            setStatus(`Not saved: ${err.message}`, 'err');
+          }
+        });
+
+        del.addEventListener('click', async () => {
+          const what = card.has_video ? ' and its video (from R2)' : '';
+          if (!confirm(`Delete "${card.tag}" (${card.shape_label})${what}?\nCode that loads this tag then no longer finds this shape.\nThis cannot be undone.`)) return;
+          busy = true; sync(); setStatus('Deleting…');
+          try {
+            await postJSON(URLS.del, jsonBody({ id: card.id }));
+            cards.splice(cards.indexOf(node), 1);
+            node.remove();
+            syncEmpty();
+          } catch (err) {
+            busy = false; sync();
+            setStatus(`Not deleted: ${err.message}`, 'err');
+          }
+        });
+
+        function confirmUpload(name) {
+          if (dirty()) { alert('Save or undo the changes to this entry first.'); return false; }
+          const what = card.has_video ? `Replace the ${card.shape_label} video of "${card.tag}" with "${name}"?`
+                                      : `Upload "${name}" as the ${card.shape_label} video of "${card.tag}"?`;
+          return confirm(`${what}\nIt goes live wherever the code shows this tag.`);
+        }
+
+        up.addEventListener('click', () => file.click());
+        file.addEventListener('change', () => {
+          const f = file.files[0];
+          file.value = '';
+          if (!f) return;
+          if (f.size > MAX_BYTES) { setVStatus(`The file is larger than ${MAX_MB} MB`, 'err'); return; }
+          if (confirmUpload(f.name)) uploadVideo(f, f.name, {});
+        });
+
+        // Record with the camera in this entry's shape (static/admin/recorder.js); the accepted recording is
+        // uploaded like a file, marked as a recording so the server cuts the centre out instead of adding bars
+        rec.addEventListener('click', () => AdminRecorder.open({
+          title: `Record video — ${card.tag} (${card.shape_label})`,
+          getText: () => capIn.value,
+          shape: card.shape,
+          brandTitle: '',
+          onAccept: (blob, name, seconds, extra) => {
+            if (blob.size > MAX_BYTES) { alert(`The recording is larger than ${MAX_MB} MB`); return false; }
+            if (!confirmUpload(name)) return false;
+            uploadVideo(blob, name, { recorded: true, duration: seconds, ...extra });
+            return true;
+          },
+        }));
+
+        async function uploadVideo(blob, name, extra) {
+          busy = true; sync();
+          uploading++;
+          const id = crypto.randomUUID().replace(/-/g, '');
+          try {
+            for (let offset = 0; offset < blob.size; offset += CHUNK) {
+              setVStatus(`Uploading ${Math.round(offset / 1048576)} / ${Math.round(blob.size / 1048576)} MB…`);
+              setBar(offset / blob.size);
+              await sendChunk(id, offset, blob.slice(offset, offset + CHUNK));
+            }
+            await postJSON(URLS.finish, jsonBody({ upload_id: id, id: card.id, size: blob.size, file_name: name, ...extra }));
+            const statusUrl = URLS.status.replace('ID', id);
+            let job, misses = 0;
+            for (;;) {
+              await sleep(2000);
+              try { job = await postJSON(statusUrl); misses = 0; }
+              catch (err) { if (++misses >= 5) throw err; continue; }
+              if (job.state === 'done' || job.state === 'error') break;
+              setBar(job.progress || 0);
+              setVStatus(job.state === 'uploading' ? 'Saving to R2…'
+                : job.state === 'queued' ? 'Waiting to start…'
+                : `Shrinking the video… ${Math.round((job.progress || 0) * 100)}%`);
+            }
+            if (job.state === 'error') throw new Error(job.error || 'Processing failed');
+            busy = false;
+            if (job.video) render(job.video);
+            setBar(null);
+            setVStatus(`Done: ${job.file}, ${job.size_mb} MB (${new Date().toLocaleTimeString()})`, 'ok');
+          } catch (err) {
+            setBar(null);
+            setVStatus(`Not uploaded: ${err.message}`, 'err');
+          } finally {
+            busy = false; sync();
+            uploading--;
+          }
+        }
+
+        node.isDirty = dirty;
+        render(data);
+        if (first) list.prepend(node); else list.appendChild(node);
+        cards.push(node);
+        syncEmpty();
+        return node;
+      }
+
+      CARDS.forEach(c => addCard(c, false));
+      syncEmpty();
+
+      // ── Add an entry ──
+      $('add-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const btn = $('add-btn'), status = $('add-status');
+        btn.disabled = true;
+        status.textContent = 'Adding…'; status.className = 'status';
+        try {
+          const res = await postJSON(URLS.save, jsonBody({
+            tag: $('add-tag').value.trim().toLowerCase(), shape: $('add-shape').value, caption: $('add-caption').value,
+          }));
+          const node = addCard(res.card, true);
+          cards.forEach(c => c.classList.remove('is-new'));
+          node.classList.add('is-new');
+          node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          $('add-tag').value = ''; $('add-caption').value = '';
+          status.textContent = `Added "${res.card.tag}" (${res.card.shape_label}): now upload or record its video.`;
+          status.className = 'status ok';
+        } catch (err) {
+          status.textContent = `Not added: ${err.message}`; status.className = 'status err';
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      window.addEventListener('beforeunload', e => {
+        if (uploading || cards.some(c => c.isDirty())) { e.preventDefault(); e.returnValue = ''; }
+      });
+    })();
+  </script>
+  <script src="{{ url_for('static', filename='admin/recorder-fx.js') }}"></script>
+  <script src="{{ url_for('static', filename='admin/recorder.js') }}"></script>
+</body>
+</html>

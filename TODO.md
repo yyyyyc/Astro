@@ -4,6 +4,40 @@ The steps of every change, newest first. Each change gets a heading with its dat
 that is ticked off as the work is done. Steps left open are still to do (for Claude or for you; steps for
 you are marked **(you)**).
 
+## 2026-12-29 — General videos (admin records / uploads, code loads them by tag) (released in 1.0.34)
+
+Decisions: details in a new table `tbl_general_videos` · shapes square (720×720), 9:16 (720×1280), 16:9 (1280×720) ·
+one video per tag + shape (a page picks the shape for the screen) · the caption is shown under the video · files in R2
+under `general/` as `video-<id>-<shape>.mp4/.jpg` (by id, so a tag can be renamed) · first user: the `/lp/moon` intro
+(tag `lp-moon-intro`; without it the built-in intro file is used).
+
+- [x] SQL file `docs/sql/2026-12-29_general_videos.sql` + `docs/database-schema.md`
+- [x] `moon_video.py`: 16:9 shape (`landscape`), `general/` file names
+- [x] Recorder (`static/admin/recorder*.js/.css`): record in any of the 3 shapes
+- [x] `app.py`: `/admin/general-videos` (add, edit, upload, record, delete) on the existing upload jobs; `general_video(tag)`
+- [x] `templates/admin_general_videos.html` + "General videos" in every admin menu
+- [x] `/lp/moon`: intro video by tag `lp-moon-intro`, caption under it
+- [x] Test locally (admin page, upload in all 3 shapes, recorder shapes, landing page with and without the tag) —
+      against a throwaway PostgreSQL (PGlite) with R2 replaced by a local folder; the live database and bucket were not touched
+- [x] Update `docs/PROJECT_LOGIC.md` (English + Hebrew)
+- [ ] **(you)** Run `docs/sql/2026-12-29_general_videos.sql` in the Supabase SQL editor
+- [x] Release (bump version, release notes, push)
+
+## 2026-12-29 — Hebrew search for places abroad (LocationIQ) (code released in 1.0.34, off until the key is set)
+
+Decisions: LocationIQ free plan (5,000/day, 2/s) · only for queries with Hebrew letters · the key stays on the server
+(`LOCATIONIQ_API_KEY`; the free plan cannot restrict a key to the site) · "Search by LocationIQ.com" under the list
+when it supplied the results (free plan rule) · without the key, everything works as before.
+
+- [x] Server: `locationiq_places` (autocomplete, `accept-language=he`, places only) + `/geocode?source=locationiq`
+- [x] Browser (`static/places.js`): Hebrew queries try LocationIQ first, then Photon; credit link under the list
+- [x] Test in headless Chrome with a faked LocationIQ reply (with and without a key)
+- [x] Update `docs/PROJECT_LOGIC.md` (English + Hebrew)
+- [ ] **(you)** Create a LocationIQ account and an access token
+- [ ] **(you)** Put the token in the local `.env` as `LOCATIONIQ_API_KEY` (for a real test) and in Render's Environment
+- [ ] Test with the real token: are the names in Hebrew? (`he` is not in LocationIQ's documented language list)
+- [x] Release (bump version, release notes, push) — 1.0.34, before the key was set
+
 ## 2026-12-29 — Fix 2: place search from the browser (released in 1.0.33)
 
 1.0.32 still failed on the live site: Render's logs show Nominatim answering HTTP 629 (blocked) and Photon not

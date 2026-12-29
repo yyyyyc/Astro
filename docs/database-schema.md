@@ -123,6 +123,23 @@ public.tbl_landing_email_log
   provider_message_id text        NULL                            -- Brevo message id
   error               text        NULL
 
+public.tbl_general_videos
+  -- General videos recorded or uploaded on /admin/general-videos; the code finds them by tag (general_video(tag) in
+  -- app.py), e.g. 'lp-moon-intro' = the intro video of /lp/moon. One row per tag + shape. The files are in the
+  -- Cloudflare R2 bucket as general/video-<id>-<shape>.mp4 + .jpg (poster).
+  -- Created by docs/sql/2026-12-29_general_videos.sql
+  id               bigint      NOT NULL PRIMARY KEY GENERATED ALWAYS AS IDENTITY
+  tag              text        NOT NULL CHECK (char_length(tag) <= 60 AND tag ~ '^[a-z0-9]+(-[a-z0-9]+)*$')
+  shape            text        NOT NULL CHECK (shape IN ('square', 'portrait', 'landscape'))
+                                         -- square 1:1 720x720 · portrait 9:16 720x1280 · landscape 16:9 1280x720;
+                                         -- cannot be changed once the row has a video
+  caption          text        NULL CHECK (char_length(caption) <= 2000)   -- shown under the video on the page
+  video_updated_at timestamptz NULL      -- when the video was last stored in R2; NULL = no video yet
+                                         -- (also the ?v= of the video URL, so a replaced video is not served stale)
+  created_at       timestamptz NOT NULL DEFAULT now()
+  updated_at       timestamptz NOT NULL DEFAULT now()   -- last save of tag / shape / caption
+  UNIQUE (tag, shape)
+
 public.tbl_test_recipients
   -- Test recipients of the scheduled Moon of Transit e-mails (send_emails.py, Render Cron Job every 5 minutes).
   -- Managed on /admin/recipients. A recipient is due when a run time on a run day (in its timezone) has passed

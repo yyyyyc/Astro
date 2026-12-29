@@ -86,6 +86,7 @@
       border-radius: var(--ds-radius-lg); background: #000;
       box-shadow: var(--ds-shadow-card), var(--ds-shadow-glow);
     }
+    .stage__caption { margin: 0; max-width: 60ch; white-space: pre-line; }
     .stage__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--ds-space-3); }
     .stage__frame { position: relative; }
     .stage__play {
@@ -262,12 +263,13 @@
       <!-- 1. Intro video -->
       <div class="stage__video" id="intro-wrap">
         <div class="stage__frame">
-          <video id="intro-video" src="/media/{{ intro_video }}" playsinline controls preload="auto"
+          <video id="intro-video" {% if not intro_videos %}src="/media/{{ intro_video }}" {% endif %}playsinline controls preload="auto"
                  aria-label="סרטון פתיחה"></video>
           <button type="button" class="ds-btn ds-btn--primary stage__play" id="intro-play">
             <span aria-hidden="true">▶&#xFE0E;</span> לצפייה בסרטון
           </button>
         </div>
+        <p class="ds-text stage__caption" id="intro-caption" dir="auto" hidden></p>
         <div class="stage__actions">
           <button type="button" class="ds-btn ds-btn--ghost ds-btn--sm" id="intro-sound" aria-pressed="true" hidden>
             <span aria-hidden="true">🔊&#xFE0E;</span> <span>הפעלת קול</span>
@@ -431,6 +433,18 @@
       const SPIN_MS = reduceMotion ? 600 : 4600;
 
       const introVideo = $('intro-video');
+      // The admin's intro (/admin/general-videos, tag lp-moon-intro), in the shape that suits the screen:
+      // 9:16 on a tall screen, 16:9 on a wide one, else what there is; its text is shown under it
+      const INTRO_VIDEOS = {{ intro_videos | tojson }};
+      if (INTRO_VIDEOS.length) {
+        const tall = window.innerHeight > window.innerWidth;
+        const order = tall ? ['portrait', 'square', 'landscape'] : ['landscape', 'square', 'portrait'];
+        const pick = order.map(shape => INTRO_VIDEOS.find(v => v.shape === shape)).find(Boolean) || INTRO_VIDEOS[0];
+        introVideo.style.aspectRatio = { portrait: '9 / 16', square: '1 / 1', landscape: '16 / 9' }[pick.shape] || '';
+        if (pick.poster) introVideo.poster = pick.poster;
+        introVideo.src = pick.url;
+        if (pick.caption) { $('intro-caption').textContent = pick.caption; $('intro-caption').hidden = false; }
+      }
       const forecastVideo = $('forecast-video');
       // A missing or broken video file: say so; the forecast text is still in the card
       forecastVideo.addEventListener('error', () => { $('result-video-note').hidden = false; });

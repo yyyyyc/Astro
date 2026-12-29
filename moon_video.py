@@ -1,12 +1,13 @@
 """Forecast videos: compression (ffmpeg) and storage in a Cloudflare R2 bucket.
 
-Used by app.py (upload from /admin/moon-forecasts and /admin/tertiary1-forecasts) and by prepare_moon_videos.py
-(local batch), so both shrink a video the same way.
+Used by app.py (upload from /admin/moon-forecasts, the forecast text pages and /admin/general-videos) and by
+prepare_moon_videos.py (local batch), so both shrink a video the same way.
 
 File names in the bucket:
     Moon of Transit: house-01-v1-square.mp4 + house-01-v1-square.jpg (poster), ... (version = forecast group)
     Tertiary I, Tertiary II, Secondary: tertiary1/text-07-square.mp4 + .jpg, tertiary2/..., secondary/..., progressed_sun/...
                      (one per forecast text, by forecast_id)
+    General videos:  general/video-7-portrait.mp4 + .jpg (one per tbl_general_videos row, by id)
 
 Environment (R2 → Manage R2 API Tokens → token with Object Read & Write on the bucket):
     R2_ACCOUNT_ID         Cloudflare account id (the S3 endpoint is https://<id>.r2.cloudflarestorage.com)
@@ -25,8 +26,9 @@ import tempfile
 import threading
 import time
 
-# Long side 720 px: sharp on phones, small files. CRF 28 ≈ 3–8 MB for a 1–2 minute video.
-SCALE = {"square": (720, 720), "portrait": (720, 1280)}
+# Short side 720 px: sharp on phones, small files. CRF 28 ≈ 3–8 MB for a 1–2 minute square video.
+# square = 1:1, portrait = 9:16, landscape = 16:9 (general videos only).
+SCALE = {"square": (720, 720), "portrait": (720, 1280), "landscape": (1280, 720)}
 CRF = 28
 PRESET = "slow"
 # Sound clean-up for camera recordings: cut rumble below 80 Hz, take steady background noise off, even loudness
@@ -49,6 +51,14 @@ def video_stem(house, version, shape="square"):
 def text_stem(folder, forecast_id, shape="square"):
     """Video of one forecast text of a technique, e.g. tertiary1/text-07-square."""
     return f"{folder}/text-{int(forecast_id):02d}-{shape}"
+
+
+GENERAL_PREFIX = "general/"
+
+
+def general_stem(video_id, shape):
+    """File name (without extension) of a general video, e.g. general/video-7-portrait."""
+    return f"{GENERAL_PREFIX}video-{int(video_id)}-{shape}"
 
 
 # ── ffmpeg ────────────────────────────────────────────────────────────────────
@@ -84,7 +94,7 @@ def probe_duration(ffmpeg, src):
 
 def compress(ffmpeg, src, dst, shape="square", on_progress=None, threads=None, fit="pad", duration=None,
              trim_start=None, trim_end=None, clean_audio=False):
-    """Shrink a video to 720 px, H.264 CRF 28, AAC 96k, fast start.
+    """Shrink a video to the shape's size (SCALE), H.264 CRF 28, AAC 96k, fast start.
     fit="pad": the whole picture, black bars added to reach the shape (uploaded exports).
     fit="crop": fill the shape and cut the centre out (camera recordings, which are 16:9 / 4:3).
     on_progress(fraction 0..1) is called while encoding when the length of the input is known; duration

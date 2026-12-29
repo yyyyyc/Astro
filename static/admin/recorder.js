@@ -1,14 +1,16 @@
-/* Admin recorder: record a square forecast video from the camera, with a teleprompter, a background, branding
- * and a few helpers (trim, sound clean-up, mic meter, framing guide, shortcuts, download).
+/* Admin recorder: record a video from the camera, with a teleprompter, a background, branding and a few helpers
+ * (trim, sound clean-up, mic meter, framing guide, shortcuts, download).
  *
- * Used by admin_moon_forecasts.html and admin_text_forecasts.html:
- *   AdminRecorder.open({ title, brandTitle, getText, onAccept(blob, fileName, seconds, extra) })
+ * Used by admin_moon_forecasts.html, admin_text_forecasts.html (square) and admin_general_videos.html (any shape):
+ *   AdminRecorder.open({ title, brandTitle, getText, shape, onAccept(blob, fileName, seconds, extra) })
+ * shape = 'square' (720×720, the default), 'portrait' (9:16, 720×1280) or 'landscape' (16:9, 1280×720).
  * extra = { trim_start?, trim_end?, clean_audio } for the finish route. onAccept returns false to keep the
  * dialog open (e.g. the replace confirmation was cancelled).
  *
- * With a background or branding on, the picture is drawn into a 720×720 canvas (static/admin/recorder-fx.js)
- * and that canvas is recorded: the preview is what is saved. With everything off, or in a browser that cannot
- * record a canvas, the camera is recorded as it comes and the server cuts the centre square (fit="crop").
+ * With a background or branding on, the picture is drawn into a canvas of the shape's size
+ * (static/admin/recorder-fx.js) and that canvas is recorded: the preview is what is saved. With everything off,
+ * or in a browser that cannot record a canvas, the camera is recorded as it comes and the server cuts the same
+ * centre part out (fit="crop").
  * The teleprompter, framing guide and mic meter are page UI: they are never in the video.
  * Settings are kept in localStorage (astroAdminPrompter; your background image and logo in their own keys).
  */
@@ -27,6 +29,11 @@
   const READING_LINE = 0.3;  // the reading line, as a fraction of the teleprompter band's height
   const SILENT_DB = -55, SILENT_MS = 4000;
   const FX = window.AdminRecorderFx;
+  const SHAPES = {
+    square: { w: 720, h: 720, name: 'square' },
+    portrait: { w: 720, h: 1280, name: '9:16 frame' },
+    landscape: { w: 1280, h: 720, name: '16:9 frame' },
+  };
 
   function loadSettings() {
     try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }; }
@@ -43,7 +50,7 @@
   function supportProblem() {
     if (!window.isSecureContext) return 'The camera only works on an HTTPS page (or on localhost).';
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'This browser cannot use the camera here.';
-    if (typeof MediaRecorder === 'undefined') return 'This browser cannot record video. Use "Upload square video" instead.';
+    if (typeof MediaRecorder === 'undefined') return 'This browser cannot record video. Upload a video file instead.';
     return '';
   }
 
@@ -192,6 +199,7 @@
   let fx = null, canvasTake = false, examples = {}, customBg = null, customLogo = null;
   let actx = null, analyser = null, meterSrc = null, meterBuf = null, meterRaf = 0, silentSince = 0;
   let trim = { start: 0, end: 0, max: 0 };
+  let shape = 'square';
 
   function build() {
     root = document.createElement('div');
@@ -332,6 +340,7 @@
     if (!root) build();
     opts = options;
     isOpen = true;
+    setShape(SHAPES[options.shape] ? options.shape : 'square');
     settings = loadSettings();
     el.title.textContent = options.title || 'Record video';
     const text = (options.getText ? options.getText() : '') || '';
@@ -401,6 +410,25 @@
     updateView();
     updateMeter();
     render();  // a hidden band has no height: place the text again once it is shown
+  }
+
+  // The stage, the effects canvas and the framing guide take the video's shape
+  function setShape(name) {
+    shape = name;
+    const { w, h } = SHAPES[name];
+    el.stage.style.setProperty('--rec-ar', `${w} / ${h}`);
+    el.stage.style.setProperty('--rec-r', String(w / h));
+    if (fx) fx.setSize(w, h);
+    // The guide is drawn in % of the stage (stretched): keep the face oval and eye line the same size in pixels
+    // as in the square, a little higher in 9:16 (the usual head room)
+    const ell = el.guide.querySelector('ellipse'), eye = el.guide.querySelector('line');
+    const cy = name === 'portrait' ? 42 : 50;
+    ell.setAttribute('rx', (19 * 720 / w).toFixed(2));
+    ell.setAttribute('ry', (26 * 720 / h).toFixed(2));
+    ell.setAttribute('cy', cy);
+    const half = 28 * 720 / w, eyeY = (cy - 7 * 720 / h).toFixed(2);
+    eye.setAttribute('x1', (50 - half).toFixed(2)); eye.setAttribute('x2', (50 + half).toFixed(2));
+    eye.setAttribute('y1', eyeY); eye.setAttribute('y2', eyeY);
   }
 
   function showStage(which) {
@@ -476,7 +504,7 @@
     // An <svg> has no .hidden property: set the attribute itself
     el.guide.toggleAttribute('hidden', !(live && settings.guide && (state === 'ready' || state === 'countdown' || state === 'recording')));
     el.hint.textContent = noMic ? 'No microphone: the video is recorded without sound.'
-      : `Up to ${fmt(MAX_SECONDS)}. The square shows what is saved.`;
+      : `Up to ${fmt(MAX_SECONDS)}. The ${SHAPES[shape].name} shows what is saved.`;
   }
 
   // ── Microphone meter + "no sound" warning ──
@@ -689,15 +717,18 @@
   }
 
   // ── Background images and logo ──
-  function exampleCanvas(id) {
-    if (!examples[id]) examples[id] = FX.paintExample(id);
-    return examples[id];
+  // An example background at the recorded size (thumbnails use the square one)
+  function exampleCanvas(id, which) {
+    const { w, h } = SHAPES[which || shape];
+    const key = `${id}:${w}x${h}`;
+    if (!examples[key]) examples[key] = FX.paintExample(id, w, h);
+    return examples[key];
   }
 
   function buildThumbs() {
     if (!fx) return;
     el.thumbs.textContent = '';
-    const items = FX.EXAMPLES.map(e => ({ id: e.id, name: e.name, canvas: () => exampleCanvas(e.id) }));
+    const items = FX.EXAMPLES.map(e => ({ id: e.id, name: e.name, canvas: () => exampleCanvas(e.id, 'square') }));
     if (customBg) items.push({ id: 'custom', name: 'My image', canvas: () => customBg });
     items.forEach(item => {
       const b = document.createElement('button');
@@ -707,7 +738,7 @@
       b.title = item.name;
       const c = document.createElement('canvas');
       c.width = c.height = 64;
-      c.getContext('2d').drawImage(item.canvas(), 0, 0, 64, 64);
+      FX.drawCover(c.getContext('2d'), item.canvas(), 64, 64);
       const label = document.createElement('span');
       label.textContent = item.name;
       b.append(c, label);
@@ -749,7 +780,8 @@
     if (!file || !fx) return;
     try {
       if (what === 'bg') {
-        customBg = await FX.fileToCanvas(file, FX.OUT, true);
+        // Kept whole (up to 1280 px), so it can fill any of the shapes; the compositor cuts it to the shape
+        customBg = await FX.fileToCanvas(file, 1280, false);
         const kept = store(BG_KEY, customBg.toDataURL('image/jpeg', 0.85));
         settings.img = 'custom';
         if (settings.bg !== 'image' && settings.bg !== 'green') settings.bg = 'image';

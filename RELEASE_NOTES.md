@@ -4,6 +4,23 @@ One entry per deployed version, newest first. The version and date come from `ve
 (`python bump_version.py` before every push). Entries before 1.0.25 were filled in afterwards from the
 git history.
 
+## 1.0.34 — 2026-12-29
+
+- New admin page **General videos** (`/admin/general-videos`, linked from every admin menu): record or upload videos
+  that are not forecasts, each with a **tag** (the name the code finds it by), a **shape** (square 720×720, 9:16
+  720×1280 or 16:9 1280×720) and a text shown under the video. One video per tag + shape. Stored in R2 under
+  `general/` (`video-<id>-<shape>.mp4` + `.jpg` poster). The code loads them with `general_video(tag)` /
+  `general_videos(tag)`, also from templates.
+- The admin recorder can now record in 9:16 and 16:9 as well as square (preview, background, branding and framing
+  guide follow the shape). The forecast pages still record square.
+- `/lp/moon`: the intro video is the general video tagged `lp-moon-intro` when there is one (9:16 on phones, 16:9 or
+  square on computers), with its text under it; otherwise the built-in intro file as before.
+- Hebrew place search for places abroad through **LocationIQ** (only for queries with Hebrew letters, tried before
+  Photon; "Search by LocationIQ.com" credit under the list). Off until `LOCATIONIQ_API_KEY` is set: without it,
+  search works exactly as in 1.0.33.
+- **Database:** new table `tbl_general_videos`. Run `docs/sql/2026-12-29_general_videos.sql` in the Supabase SQL
+  editor. Until then the General videos page says the table is missing, and `/lp/moon` plays its built-in intro.
+
 ## 1.0.33 — 2026-12-29
 
 - Fix: place search still failed on the live site in 1.0.32. Both free geocoders refuse the server (Nominatim answers
