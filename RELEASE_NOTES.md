@@ -4,6 +4,13 @@ One entry per deployed version, newest first. The version and date come from `ve
 (`python bump_version.py` before every push). Entries before 1.0.25 were filled in afterwards from the
 git history.
 
+## 1.0.33 — 2026-12-29
+
+- Fix: place search still failed on the live site in 1.0.32. Both free geocoders refuse the server (Nominatim answers
+  HTTP 629, Photon does not connect from Render), so the **visitor's browser** now asks Photon directly
+  (`static/places.js`, on every page with a place field), with the server's `/geocode` / `/reverse-geocode` as a
+  fallback. Same results, Hebrew included. No database changes.
+
 ## 1.0.32 — 2026-12-29
 
 - Fix: place search failed on the live site ("Expecting value: line 2 column 1"). Nominatim blocks the server and

@@ -256,6 +256,7 @@
   </div>
 </div>
 
+<script src="/static/places.js"></script>
 <script>
   const $ = id => document.getElementById(id);
 
@@ -275,8 +276,7 @@
 
   async function fetchPlaces(q) {
     try {
-      const r = await fetch(`/geocode?q=${encodeURIComponent(q)}`);
-      renderDrop(await r.json());
+      renderDrop(await Places.search(q));
     } catch (err) { closeDrop(); }
   }
 
@@ -313,8 +313,7 @@
       const lat = pos.coords.latitude, lon = pos.coords.longitude;
       let name = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
       try {
-        const r = await fetch(`/reverse-geocode?lat=${lat}&lon=${lon}`);
-        name = (await r.json()).name || name;
+        name = (await Places.reverse(lat, lon)).name || name;
       } catch (err) { /* keep coordinates as the label */ }
       setPlace({ name, lat, lon });
       if (autoSubmit) calculate();

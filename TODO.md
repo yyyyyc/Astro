@@ -4,6 +4,17 @@ The steps of every change, newest first. Each change gets a heading with its dat
 that is ticked off as the work is done. Steps left open are still to do (for Claude or for you; steps for
 you are marked **(you)**).
 
+## 2026-12-29 — Fix 2: place search from the browser (released in 1.0.33)
+
+1.0.32 still failed on the live site: Render's logs show Nominatim answering HTTP 629 (blocked) and Photon not
+connecting at all from Render. Photon allows browser calls (`Access-Control-Allow-Origin: *`).
+
+- [x] `static/places.js`: the browser asks Photon directly (search + current location name), falling back to the
+      server's `/geocode` / `/reverse-geocode`; used on the 4 public pages and `/admin/recipients`
+- [x] Test in headless Chrome on every page (Hebrew + English, choosing a place sets the timezone), and in Node
+- [x] Update `docs/PROJECT_LOGIC.md` (English + Hebrew)
+- [x] Release (bump version, release notes, push), then test place search on the live site
+
 ## 2026-12-29 — Fix: place search fails on the live site + Hebrew search (released in 1.0.32)
 
 Cause: `/geocode` called Nominatim, which answered the server (Render) with an HTML page instead of JSON

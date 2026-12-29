@@ -378,7 +378,11 @@ On the landing page (`/lp/moon`) the inputs are different:
 
 - The **progression time cannot be entered**; it is always 12:00 local time. ❓ See section 9.
 - Location is used **only to determine the timezone**. It does not change the Moon's position.
-- **Place search** ✅ (`/geocode`, `/reverse-geocode`; every page with a place field): Photon (`photon.komoot.io`,
+- **Place search** ✅ (`static/places.js`; every page with a place field): the **visitor's browser** asks Photon
+  (`photon.komoot.io`, directly, because the public geocoders refuse the site's server: Nominatim answers HTTP 629 and
+  Photon does not connect from Render). The typed text and the visitor's address therefore reach Photon (komoot).
+  If Photon cannot be reached, the server's `/geocode` and `/reverse-geocode` are tried (same rules). Photon
+  (`photon.komoot.io`,
   OpenStreetMap data, made for search-as-you-type), places only (cities, towns, districts, regions, countries), up to
   6 results without duplicate names, in English. **Hebrew** ✅: a query with Hebrew letters gets each place's local
   name, which is Hebrew in Israel ("הרצ" → "הרצליה, מחוז תל אביב, ישראל"); ❌ places abroad are not found by their
@@ -1121,7 +1125,10 @@ Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). 
 
 - **אי אפשר להזין את שעת הפרוגרסיה**; היא תמיד 12:00 בשעון המקומי. ❓ ראו סעיף 9.
 - המיקום משמש **רק לקביעת אזור הזמן**. הוא אינו משנה את מיקום הירח.
-- **חיפוש מקום** ✅ (`/geocode`, ‏`/reverse-geocode`; בכל עמוד עם שדה מקום): Photon ‏(`photon.komoot.io`, נתוני
+- **חיפוש מקום** ✅ (`static/places.js`; בכל עמוד עם שדה מקום): **הדפדפן של המבקר** פונה ל-Photon ישירות, כי שירותי
+  החיפוש הציבוריים דוחים את השרת של האתר (Nominatim עונה HTTP 629 ו-Photon לא מתחבר מ-Render). לכן הטקסט המוקלד
+  וכתובת המבקר מגיעים ל-Photon ‏(komoot). אם אי אפשר להגיע ל-Photon, מנסים את `/geocode` ו-`/reverse-geocode`
+  של השרת (אותם כללים). Photon ‏(`photon.komoot.io`, נתוני
   OpenStreetMap, מיועד לחיפוש תוך כדי הקלדה), מקומות בלבד (ערים, יישובים, אזורים, מחוזות, מדינות), עד 6 תוצאות בלי
   שמות כפולים, באנגלית. **עברית** ✅: חיפוש עם אותיות עבריות מקבל את השם המקומי של כל מקום, שבישראל הוא בעברית
   ("הרצ" ← "הרצליה, מחוז תל אביב, ישראל"); ❌ מקומות בחו"ל לא נמצאים לפי שמם העברי ("לונדון" לא מוצא את לונדון),

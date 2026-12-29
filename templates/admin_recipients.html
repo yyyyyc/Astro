@@ -229,6 +229,7 @@
 
   <p style="margin-top:1.5rem"><a href="/">&#8592; Back to the site</a></p>
 
+  <script src="/static/places.js"></script>
   <script>
     const form = document.getElementById('recipient-form');
     const $ = id => document.getElementById(id);
@@ -292,7 +293,7 @@
       placeTimer = setTimeout(async () => {
         const my = ++placeSeq;
         try {
-          const items = await (await fetch(`/geocode?q=${encodeURIComponent(q)}`)).json();
+          const items = await Places.search(q);
           if (my !== placeSeq || !Array.isArray(items) || !items.length) { closePlaces(); return; }
           placeDrop.replaceChildren(...items.map(item => {
             const div = document.createElement('div');
