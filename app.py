@@ -173,10 +173,11 @@ def sun_sign_on(date_obj):
 
 
 # ── Secondary Progression ────────────────────────────────────────────────────
-def secondary_progression(lat, lon, birth_naive, target_naive):
+def secondary_progression(lat, lon, birth_naive, target_naive, body=ephem.Moon):
     """
     Secondary progression (day-for-a-year): each tropical year of life after birth equals one day
-    of ephemeris time after birth. Returns the progressed Moon's sign and degree for target_naive.
+    of ephemeris time after birth. Returns the progressed body's (Moon by default, or ephem.Sun for the
+    Progressed Sun page) sign and degree for target_naive.
     birth_naive and target_naive are local times at the birth location.
     """
     local_tz = resolve_timezone(lat, lon)
@@ -190,9 +191,10 @@ def secondary_progression(lat, lon, birth_naive, target_naive):
 
     age_years = elapsed_days / TROPICAL_YEAR_DAYS
     progressed_utc = birth_utc + timedelta(days=age_years)
-    lon_deg = ecliptic_longitude(ephem.Moon, to_ephem_date(progressed_utc))
+    lon_deg = ecliptic_longitude(body, to_ephem_date(progressed_utc))
     sign, deg, mins, secs = longitude_to_zodiac(lon_deg)
     return {
+        "local_tz": local_tz,
         "timezone": local_tz.zone,
         "birth_local": birth_local,
         "birth_utc": birth_utc,
@@ -204,6 +206,40 @@ def secondary_progression(lat, lon, birth_naive, target_naive):
         "minutes": mins,
         "seconds": secs,
     }
+
+
+def progressed_sun_degree_period(p):
+    """
+    When (in the person's life, UTC) the progressed Sun of p (from secondary_progression with body=ephem.Sun)
+    entered its current whole degree, and when it reaches the next one. The Sun never goes retrograde and moves
+    about 1° per ephemeris day, so each degree lasts about one year of life. Returns (start_utc, end_utc).
+    """
+    birth_utc = p["birth_utc"]
+    base_lon = p["longitude"]
+    floor_lon = math.floor(base_lon)
+
+    def ahead(t_utc):  # degrees the Sun has moved since the progressed moment (unwrapped around 0° Aries)
+        return (ecliptic_longitude(ephem.Sun, to_ephem_date(t_utc)) - base_lon + 180) % 360 - 180
+
+    def crossing(target):  # progressed (ephemeris) moment when ahead() == target, to within one second
+        lo, hi = p["progressed_utc"], p["progressed_utc"]
+        step = timedelta(days=1.1 if target > 0 else -1.1)  # > 1° of Sun motion
+        while (ahead(hi) < target) if target > 0 else (ahead(hi) > target):
+            lo, hi = hi, hi + step
+        while abs((hi - lo).total_seconds()) > 1:
+            mid = lo + (hi - lo) / 2
+            if (ahead(mid) < target) == (target > 0):
+                lo = mid
+            else:
+                hi = mid
+        return hi
+
+    def life_moment(progressed_utc):  # one ephemeris day after birth = one tropical year of life
+        return birth_utc + timedelta(days=(progressed_utc - birth_utc).total_seconds() / 86400.0 * TROPICAL_YEAR_DAYS)
+
+    start = life_moment(crossing(floor_lon - base_lon)) if base_lon > floor_lon else life_moment(p["progressed_utc"])
+    end = life_moment(crossing(floor_lon + 1 - base_lon))
+    return start, end
 
 
 VERSION_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "version.json")
@@ -411,32 +447,38 @@ def secondary_progression_page():
     return render_template("secondary_progression.html")
 
 
-@app.route("/secondary-progression/calculate", methods=["POST"])
-def secondary_progression_calculate():
-    data = request.get_json() or {}
-
+def day_for_a_year_request(data, body):
+    """Validate a Secondary Progression / Progressed Sun form and calculate it: (p, None) or (None, error response)."""
     required = ["lat", "lon", "birth_date", "birth_time", "progression_date"]
     missing = [f for f in required if f not in data or str(data[f]).strip() == ""]
     if missing:
-        return jsonify({"error": f"Missing fields: {', '.join(missing)}"}), 400
+        return None, (jsonify({"error": f"Missing fields: {', '.join(missing)}"}), 400)
 
     try:
         lat = float(data["lat"])
         lon = float(data["lon"])
     except (ValueError, TypeError):
-        return jsonify({"error": "Invalid coordinates"}), 400
+        return None, (jsonify({"error": "Invalid coordinates"}), 400)
 
     prog_time_str = data.get("progression_time", "12:00") or "12:00"
     try:
         birth_naive = datetime.strptime(f"{data['birth_date']} {data['birth_time']}", "%Y-%m-%d %H:%M")
         target_naive = datetime.strptime(f"{data['progression_date']} {prog_time_str}", "%Y-%m-%d %H:%M")
     except ValueError:
-        return jsonify({"error": "Invalid date or time"}), 400
+        return None, (jsonify({"error": "Invalid date or time"}), 400)
 
     try:
-        p = secondary_progression(lat, lon, birth_naive, target_naive)
+        return secondary_progression(lat, lon, birth_naive, target_naive, body), None
     except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
+        return None, (jsonify({"error": str(exc)}), 400)
+
+
+@app.route("/secondary-progression/calculate", methods=["POST"])
+def secondary_progression_calculate():
+    data = request.get_json() or {}
+    p, error = day_for_a_year_request(data, ephem.Moon)
+    if error:
+        return error
 
     return jsonify(
         {
@@ -455,6 +497,51 @@ def secondary_progression_calculate():
                 "degrees": p["degrees"],
                 "minutes": p["minutes"],
                 "seconds": p["seconds"],
+            },
+        }
+    )
+
+
+@app.route("/progressed-sun")
+def progressed_sun_page():
+    return render_template("progressed_sun.html")
+
+
+@app.route("/progressed-sun/calculate", methods=["POST"])
+def progressed_sun_calculate():
+    data = request.get_json() or {}
+    p, error = day_for_a_year_request(data, ephem.Sun)
+    if error:
+        return error
+
+    start_utc, end_utc = progressed_sun_degree_period(p)
+
+    def local_date(dt_utc):
+        return dt_utc.astimezone(p["local_tz"]).strftime("%d/%m/%Y")
+
+    return jsonify(
+        {
+            "timezone": p["timezone"],
+            "birth_local": p["birth_local"].strftime("%Y-%m-%d %H:%M %Z"),
+            "birth_utc": p["birth_utc"].strftime("%Y-%m-%d %H:%M UTC"),
+            "progression_date": data["progression_date"],
+            "age_years": round(p["age_years"], 4),
+            "progressed_chart_date_utc": p["progressed_utc"].strftime("%Y-%m-%d %H:%M:%S UTC"),
+            "sun": {
+                "planet": "Sun",
+                "symbol": "☉",
+                "longitude": round(p["longitude"], 4),
+                "sign": p["sign"],
+                "sign_symbol": ZODIAC_SYMBOLS[p["sign"]],
+                "degrees": p["degrees"],
+                "minutes": p["minutes"],
+                "seconds": p["seconds"],
+            },
+            # The life dates (local, dd/mm/yyyy) of the current whole degree: its forecast holds for about a year
+            "degree_period": {
+                "start": local_date(start_utc),
+                "end": local_date(end_utc),
+                "start_before_birth": start_utc < p["birth_utc"],
             },
         }
     )
@@ -722,6 +809,47 @@ def secondary_forecast():
             "forecast_text": row.forecast_text,
             # The text's video from /admin/secondary-forecasts, or None
             "video": text_public_video("secondary", row.forecast_id),
+        }
+    )
+
+
+@app.route("/forecast/progressed-sun")
+def progressed_sun_forecast():
+    sign_name, sign_id, degree = parse_sign_degree(request.args)
+    if sign_name is None:
+        return degree  # (response, status) error tuple
+
+    engine = get_engine()
+    if engine is None:
+        return jsonify({"error": "ASTRO_DB_URL environment variable is not set."}), 500
+
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(
+                text(
+                    """
+                    SELECT f.forecast_id, t.forecast_text
+                    FROM tbl_progressed_sun_forecasts f
+                    JOIN tbl_progressed_sun_forecasts_texts t ON t.forecast_id = f.forecast_id
+                    WHERE f.sign_id = :sign_id AND f.degree = :degree
+                    """
+                ),
+                {"sign_id": sign_id, "degree": degree},
+            ).fetchone()
+    except Exception as exc:
+        app.logger.error("Progressed Sun forecast lookup failed: %s", exc)
+        return jsonify({"error": "Progressed Sun forecasts are not available yet."}), 503
+
+    if row is None or not row.forecast_text:
+        return jsonify({"error": "No forecast found for this sign and degree."}), 404
+
+    return jsonify(
+        {
+            "sign": sign_name,
+            "degree": degree,
+            "forecast_text": row.forecast_text,
+            # The text's video from /admin/progressed-sun-forecasts, or None
+            "video": text_public_video("progressed_sun", row.forecast_id),
         }
     )
 
@@ -2144,6 +2272,13 @@ TEXT_TECHNIQUES = {
         "video_folder": "secondary", "page": "the Secondary Progression page",
         "shown_on": "the Secondary Progression page, under its forecast",
         "sql_file": "docs/sql/2026-12-24_tertiary2_secondary_texts_updated_at.sql",
+    },
+    "progressed_sun": {
+        "label": "Progressed Sun", "slug": "progressed-sun", "grouping": "modality",
+        "map_table": "tbl_progressed_sun_forecasts", "texts_table": "tbl_progressed_sun_forecasts_texts",
+        "video_folder": "progressed_sun", "page": "the Progressed Sun page",
+        "shown_on": "the Progressed Sun page, under its forecast",
+        "sql_file": "docs/sql/2026-12-29_progressed_sun_forecasts.sql",
     },
 }
 SIGN_MODALITY = {1: "Cardinal", 2: "Fixed", 3: "Mutable"}

@@ -53,6 +53,7 @@ read `docs/database-schema.md`.
 - `templates/index.html` — main UI (Tertiary I and II)
 - `templates/moon_transit.html` — Moon of Transit page
 - `templates/secondary_progression.html` — Secondary Progression page
+- `templates/progressed_sun.html` — Progressed Sun page
 - `docs/database-schema.md` — Supabase database documentation
 - `docs/PROJECT_LOGIC.md` — business logic documentation (English + Hebrew)
 

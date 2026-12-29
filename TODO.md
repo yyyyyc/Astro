@@ -4,6 +4,23 @@ The steps of every change, newest first. Each change gets a heading with its dat
 that is ticked off as the work is done. Steps left open are still to do (for Claude or for you; steps for
 you are marked **(you)**).
 
+## 2026-12-29 — Progressed Sun forecast page (released in 1.0.31)
+
+Decisions: new tables like Secondary (sign + degree → text) · texts by the progressed Sun's sign and degree ·
+3 groups (cardinal / fixed / mutable) × 9 texts = 27 texts, forecast_id = (group − 1) × 9 + text number ·
+Hebrew placeholder texts until the real ones are written · admin page with videos from the start.
+
+- [x] SQL file `docs/sql/2026-12-29_progressed_sun_forecasts.sql`: 2 tables, 27 placeholder texts, 360 rows
+- [x] Calculation: progressed Sun (day-for-a-year), sharing the Secondary code
+- [x] `/progressed-sun` page + `/progressed-sun/calculate` + `/forecast/progressed-sun`
+- [x] Link from the main page; admin page `/admin/progressed-sun-forecasts` + admin menus
+- [x] Test locally (calculation, mapping against the table, page, admin): SQL run and rolled back on Supabase,
+      360 rows match the lists, degree dates checked one day either side, admin page + Save work
+- [x] Update `docs/database-schema.md` and `docs/PROJECT_LOGIC.md` (English + Hebrew)
+- [x] **(you)** Run `docs/sql/2026-12-29_progressed_sun_forecasts.sql` in the Supabase SQL editor (before deploying)
+- [x] Release (bump version, release notes, push)
+- [ ] **(you)** Write the 27 texts on `/admin/progressed-sun-forecasts`
+
 ## 2026-12-28 — Fix: recorded videos fail to upload when Sound clean-up is on (released in 1.0.30)
 
 Cause: the server's ffmpeg (4.4) cannot choose a channel layout at the end of `CLEAN_AUDIO`

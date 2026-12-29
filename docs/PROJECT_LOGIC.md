@@ -18,7 +18,7 @@ contents, as of version 1.0.3. Labels used throughout:
 ## 1. Purpose of the website
 
 The website gives a person astrological forecasts based on the **position of the Moon**, calculated
-with several timing techniques. For each result it shows a ready-made forecast text, in Hebrew, taken
+with several timing techniques, and on the **progressed Sun** (one page). For each result it shows a ready-made forecast text, in Hebrew, taken
 from a database.
 
 It answers four questions, plus a Hebrew landing page for ad campaigns:
@@ -28,6 +28,7 @@ It answers four questions, plus a Hebrew landing page for ad campaigns:
 | Tertiary I | Main page | Where is my Tertiary I progressed Moon on a given date? | ✅ |
 | Tertiary II | Main page | Where is my Tertiary II (minor-progressed) Moon on a given date? | ✅ |
 | Secondary Progression | Secondary Progression page | Where is my secondary-progressed (day-for-a-year) Moon on a given date? | ✅ |
+| Progressed Sun | Progressed Sun page (`/progressed-sun`) | Where is my secondary-progressed (day-for-a-year) Sun on a given date, and for which dates does that degree's forecast hold? | ✅ (texts are placeholders ❌) |
 | Moon of Transit | Moon of Transit page | Which sign is the real Moon in right now, when does it move on, and what does that mean for me? | ✅ |
 | Moon of Transit (landing) | `/lp/moon` | Same as Moon of Transit, as a short guided funnel in Hebrew for visitors from ads (e.g. Facebook) | ✅ |
 | Landing subscribers admin | `/admin/subscribers` | View and edit landing page subscribers and their e-mail log | ✅ |
@@ -35,6 +36,7 @@ It answers four questions, plus a Hebrew landing page for ad campaigns:
 | Tertiary I forecasts admin | `/admin/tertiary1-forecasts` | See the video and edit each of the 29 Tertiary I texts (each shared by many sign + degree results); upload, record (camera + teleprompter) or delete a square video per text | ✅ |
 | Tertiary II forecasts admin | `/admin/tertiary2-forecasts` | The same for the 36 Tertiary II texts (one per sign + decan) | ✅ |
 | Secondary forecasts admin | `/admin/secondary-forecasts` | The same for the 27 Secondary Progression texts | ✅ |
+| Progressed Sun forecasts admin | `/admin/progressed-sun-forecasts` | The same for the 27 Progressed Sun texts | ✅ |
 | Scheduled e-mails (test) | Render Cron Job + `/admin/recipients` | Sends the current Moon of Transit forecast by e-mail to test recipients on the days and times they chose | ✅ |
 | Forecast update e-mails | Render Cron Job + `/lp/moon/unsubscribe/…` | Sends a confirmation e-mail right after sign-up (double opt-in), then sends confirmed landing page subscribers their own forecast once per Moon sign; off until `LANDING_WELCOME` / `LANDING_UPDATES` are set | ✅ |
 
@@ -286,23 +288,25 @@ house, with jump links to each house.
    - Closing the dialog (✕ or Esc) or leaving the page while recording, or with a take not yet accepted, asks
      "Discard recording?".
 
-### 2.8 Tertiary I, Tertiary II and Secondary forecasts admin ✅
+### 2.8 Tertiary I, Tertiary II, Secondary and Progressed Sun forecasts admin ✅
 
-Three English pages for the site owner, with the same login and protections as 2.5, in the same style as 2.7:
-`/admin/tertiary1-forecasts`, `/admin/tertiary2-forecasts` and `/admin/secondary-forecasts`. They are one page
+Four English pages for the site owner, with the same login and protections as 2.5, in the same style as 2.7:
+`/admin/tertiary1-forecasts`, `/admin/tertiary2-forecasts`, `/admin/secondary-forecasts` and
+`/admin/progressed-sun-forecasts`. They are one page
 (`templates/admin_text_forecasts.html`) with a settings entry per technique (`TEXT_TECHNIQUES` in `app.py`).
 In each technique the 360 sign × degree rows share fewer texts (section 6), so **a card is one text**
 (`forecast_id` of the texts table), not one sign + degree. Cards take one row each.
 
-| | Tertiary I | Tertiary II | Secondary |
-|---|---|---|---|
-| Texts table | `tbl_tertiary1_forecasts_texts` (29) | `tbl_tertiary2_forecasts_texts` (36) | `tbl_secondary_progression_forecasts_texts` (27) |
-| Cards grouped by | Cardinal / Fixed / Mutable | sign (3 cards each: 0°–9°, 10°–19°, 20°–29°) | Cardinal / Fixed / Mutable |
-| Video folder in R2 | `tertiary1/` | `tertiary2/` | `secondary/` |
-| Video shown on | main page, under Tertiary I | main page, under Tertiary II | Secondary Progression page |
-| `updated_at` added by | `docs/sql/2026-12-24_tertiary1_texts_updated_at.sql` | `docs/sql/2026-12-24_tertiary2_secondary_texts_updated_at.sql` | same file |
+| | Tertiary I | Tertiary II | Secondary | Progressed Sun |
+|---|---|---|---|---|
+| Texts table | `tbl_tertiary1_forecasts_texts` (29) | `tbl_tertiary2_forecasts_texts` (36) | `tbl_secondary_progression_forecasts_texts` (27) | `tbl_progressed_sun_forecasts_texts` (27) |
+| Cards grouped by | Cardinal / Fixed / Mutable | sign (3 cards each: 0°–9°, 10°–19°, 20°–29°) | Cardinal / Fixed / Mutable | Cardinal / Fixed / Mutable |
+| Video folder in R2 | `tertiary1/` | `tertiary2/` | `secondary/` | `progressed_sun/` |
+| Video shown on | main page, under Tertiary I | main page, under Tertiary II | Secondary Progression page | Progressed Sun page |
+| `updated_at` added by | `docs/sql/2026-12-24_tertiary1_texts_updated_at.sql` | `docs/sql/2026-12-24_tertiary2_secondary_texts_updated_at.sql` | same file | `docs/sql/2026-12-29_progressed_sun_forecasts.sql` (creates the tables) |
 
-Items 1–6 below describe Tertiary I; the other two pages work the same way with the values in the table.
+Items 1–6 below describe Tertiary I; the other pages work the same way with the values in the table.
+The Progressed Sun page needs its SQL file to have been run: until then it cannot open (the tables do not exist).
 In Secondary, text 6 is used by the cardinal signs (6°, 15°, 24°) and by the mutable signs at 0°, so it is shown
 under Cardinal with a **Mixed** tag (the data is left as it is). Until a page's SQL file has been run, the page
 says so and shows no text dates.
@@ -335,9 +339,25 @@ says so and shows no text dates.
    `docs/sql/2026-12-24_tertiary1_texts_updated_at.sql`; before it is run the page works without text dates,
    and texts not saved since show "not recorded").
 
+### 2.9 Progressed Sun ✅
+
+1. The user clicks **Progressed Sun** on the main page (`/progressed-sun`).
+2. The form is the same as the Secondary Progression page (2.2) and pre-filled the same way.
+3. The user clicks **Calculate Progressed Sun**.
+4. The site shows a summary (timezone, birth local/UTC, progression date, age in years), the progressed
+   Sun's sign and degree, and **the dates of this degree**: when the progressed Sun entered its current whole
+   degree and when it reaches the next one (about a year apart; local dates at the birth place; "before birth"
+   when the person was born inside that degree).
+5. **The forecast text appears automatically** (`/forecast/progressed-sun`), by sign + whole degree (section 6).
+   ❌ The 27 texts are **placeholders** ("טקסט זמני — שמש מתקדמת, קבוצה N, טקסט M…") until the real texts are
+   written on `/admin/progressed-sun-forecasts` (2.8).
+6. **Forecast video** ✅: as in 2.2 item 5, from `/admin/progressed-sun-forecasts`.
+7. Until `docs/sql/2026-12-29_progressed_sun_forecasts.sql` has been run, the calculation works and the
+   forecast area says "Progressed Sun forecasts are not available yet."
+
 ## 3. Required user inputs
 
-| Input | Tertiary I/II | Secondary | Moon of Transit | Format and rules |
+| Input | Tertiary I/II | Secondary, Progressed Sun | Moon of Transit | Format and rules |
 |---|---|---|---|---|
 | Birth date | Required | Required | — | `dd/mm/yyyy` |
 | Birth time | Required | Required | — | Local time at the birth place, `HH:MM` |
@@ -377,6 +397,7 @@ On the landing page (`/lp/moon`) the inputs are different:
 | Tertiary I | 1 day after birth = 1 sidereal month (27.321661 days) of life | ✅ ❓ |
 | Tertiary II (Minor progression) | 1 sidereal month after birth = 1 year (365.24219 days) of life | ✅ ❓ |
 | Secondary Progression | 1 day after birth = 1 year of life | ✅ ❓ |
+| Progressed Sun | Secondary Progression (1 day after birth = 1 year of life), applied to the Sun | ✅ |
 | Moon of Transit | Real current Moon position, plus whole-sign houses from the Sun sign | ✅ |
 | Other planets, Ascendant, house cusps, aspects | — | ❌ |
 
@@ -606,6 +627,18 @@ The same cron run (`send_emails.py`) then runs a second, independent job, switch
 `forecast@astrooutlook.com`, a domain authenticated in Brevo; mail to that address is forwarded by Cloudflare
 Email Routing. ❓ See section 9.
 
+### 5.9 Progressed Sun ✅
+
+1. Same conversion, age and progressed moment as Secondary Progression (5.3): birth + age **days**
+   (one function, `secondary_progression` in `app.py`, with `body=ephem.Sun`).
+2. Calculate the Sun's ecliptic longitude at that moment, show it, and **automatically** load the forecast by
+   sign + whole degree.
+3. **Dates of the degree** (`progressed_sun_degree_period`): search the ephemeris, forward and back from the
+   progressed moment, for when the Sun is at the start of its current whole degree and at the next whole degree
+   (to the second), and turn each back into a life date (birth + ephemeris days × 365.24219). The Sun never
+   goes retrograde and moves about 1° a day, so a degree lasts about one year of life (slightly longer around
+   the summer solstice, slightly shorter around the winter one).
+
 ## 6. Mapping calculation results to forecast texts ✅
 
 Each technique has a mapping table and a texts table. Many results can share the same text.
@@ -615,6 +648,7 @@ Each technique has a mapping table and a texts table. Many results can share the
 | Tertiary I | Moon sign + whole degree | `tbl_tertiary1_forecasts` | 360 (12 × 30) | 29 |
 | Tertiary II | Moon sign + whole degree | `tbl_tertiary2_forecasts` | 360 | 36 |
 | Secondary | Moon sign + whole degree | `tbl_secondary_progression_forecasts` | 360 | 27 |
+| Progressed Sun | Sun sign + whole degree | `tbl_progressed_sun_forecasts` | 360 | 27 |
 | Moon of Transit | House (1–12) + half (1–2) | `tbl_moon_of_transit_daily_forecasts` | 24 | 24 |
 
 Rules:
@@ -625,13 +659,19 @@ Rules:
   with one text per decan. The `tertiary` column holds the decan number, 1–3.
 - **Tertiary I data pattern:** within each sign, texts repeat in a cycle of nine degrees. This comes
   from the data, not from the code.
+- **Progressed Sun data pattern** (set by `docs/sql/2026-12-29_progressed_sun_forecasts.sql`; the code only
+  reads the table): 3 groups of 9 texts, `forecast_id` = (group − 1) × 9 + text number.
+  Group 1 = cardinal signs (Aries, Cancer, Libra, Capricorn), texts 1–9; group 2 = fixed (Taurus, Leo, Scorpio,
+  Aquarius), 10–18; group 3 = mutable (Gemini, Virgo, Sagittarius, Pisces), 19–27. In every group, degrees
+  1, 10, 19, 28 = text 1; 2, 11, 20, 29 = text 2; 3, 12, 21 = text 3; … 8, 17, 26 = text 8; 9, 18, 27 = text 9.
+  **Degree 0** differs by group: group 1 = text 9, group 2 = text 3, group 3 = text 6.
 - If no row is found, the user sees "No forecast found for this sign and degree." (or "…for this house.").
 - Texts are in Hebrew and displayed right-to-left.
 
 ## 7. Database interactions ✅
 
 - **Forecast texts are read-only for visitors.** Only the admin pages change them: `/admin/moon-forecasts`
-  (2.7) saves Moon of Transit texts, and the Tertiary I, Tertiary II and Secondary admin pages (2.8) update
+  (2.7) saves Moon of Transit texts, and the Tertiary I, Tertiary II, Secondary and Progressed Sun admin pages (2.8) update
   existing texts of those techniques (they never insert texts or change the sign + degree mapping). The site stores nothing about users' calculations. The date of birth is not stored on the server (the landing page keeps it only in
   the visitor's own browser; see 2.4).
 - **Landing page e-mails** ✅. Each valid address is saved once, in lower
@@ -663,14 +703,14 @@ Rules:
   forecast are not sent. No other page has the Pixel.
 - **Google Analytics 4** ✅: when `GA_MEASUREMENT_ID` holds a valid GA4 ID (`G-...`), every page loads the GA
   tag, which counts page views and Enhanced measurement events (scrolls, outbound clicks and similar). The site
-  also sends `calculate_tertiary`, `calculate_moon_transit` and `calculate_secondary` after a successful
+  also sends `calculate_tertiary`, `calculate_moon_transit`, `calculate_secondary` and `calculate_progressed_sun` after a successful
   calculation, and `generate_lead` on `/lp/moon` once per visit, together with the Pixel's `Lead`. No event
   carries the e-mail, date of birth, place or results. There is no cookie consent banner ❌; see section 9.
 - **Access** ✅: all tables have row level security on, and Supabase's public API roles (`anon`,
   `authenticated`) have no access. The site connects with its own database role through `ASTRO_DB_URL`.
 - Database: Supabase PostgreSQL. The connection comes from the `ASTRO_DB_URL` environment variable.
   If it is missing, forecasts show an error, but calculations still work.
-- Tables used: the four mapping/text pairs in section 6, `tbl_landing_emails`, `tbl_landing_email_log`,
+- Tables used: the five mapping/text pairs in section 6, `tbl_landing_emails`, `tbl_landing_email_log`,
   `tbl_test_recipients`, `tbl_test_email_log`, and `tbl_signs` (sign names; used only by the `/signs` debug page).
 - Calculations themselves do **not** use the database. Only forecast texts come from it.
 - Schema details: `docs/database-schema.md`.
@@ -693,7 +733,7 @@ audio files are not used.
 |---|---|---|
 | Place must be chosen from the search list | All pages | "Please select a place from the autocomplete list." / "Please select a location from the list." |
 | Dates must be `dd/mm/yyyy` | All pages | "Please enter dates as dd/mm/yyyy." |
-| Progression date must be on or after birth | Tertiary, Secondary | "Progression date must be after birth date" |
+| Progression date must be on or after birth | Tertiary, Secondary, Progressed Sun | "Progression date must be after birth date" |
 | Required fields present | All calculations | "Missing fields: …" |
 | Timezone must be found for the location | All calculations | "Could not determine timezone for this location" |
 | Forecasts need a date of birth | Moon of Transit | Forecast buttons disabled: "Enter a date of birth to get forecasts" |
@@ -706,7 +746,7 @@ audio files are not used.
 
 **Business rules ✅**
 
-- The progression time is fixed at **12:00** local time on both progression pages.
+- The progression time is fixed at **12:00** local time on the progression pages (main, Secondary, Progressed Sun).
 - On the main page, the progressed chart dates are shown in UTC (birth is shown in both local time and
   UTC); the subtitle says "All times in UTC via birth-place timezone".
 - Moon of Transit always shows **12 periods**, starting with the one that contains the chosen time.
@@ -742,7 +782,7 @@ audio files are not used.
 
 ## 1. מטרת האתר
 
-האתר מספק לאדם תחזיות אסטרולוגיות המבוססות על **מיקום הירח**, המחושב בכמה שיטות תזמון. לכל תוצאה
+האתר מספק לאדם תחזיות אסטרולוגיות המבוססות על **מיקום הירח**, המחושב בכמה שיטות תזמון, ועל **השמש המתקדמת** (עמוד אחד). לכל תוצאה
 הוא מציג טקסט תחזית מוכן בעברית, שנשלף ממסד נתונים.
 
 האתר עונה על ארבע שאלות, ובנוסף יש לו עמוד נחיתה בעברית לקמפיינים:
@@ -752,6 +792,7 @@ audio files are not used.
 | Tertiary I ‏(טרשיארי I) | העמוד הראשי | היכן נמצא הירח המתקדם שלי בשיטת Tertiary I בתאריך מסוים? | ✅ |
 | Tertiary II ‏(טרשיארי II) | העמוד הראשי | היכן נמצא הירח המתקדם שלי בשיטת Tertiary II (פרוגרסיה מינורית) בתאריך מסוים? | ✅ |
 | Secondary Progression ‏(פרוגרסיה סקנדרית) | עמוד הפרוגרסיה הסקנדרית | היכן נמצא הירח המתקדם שלי בשיטת יום-לשנה בתאריך מסוים? | ✅ |
+| Progressed Sun ‏(שמש מתקדמת) | עמוד השמש המתקדמת (`/progressed-sun`) | היכן נמצאת השמש המתקדמת שלי בשיטת יום-לשנה בתאריך מסוים, ובאילו תאריכים חלה התחזית של המעלה הזו? | ✅ (הטקסטים זמניים ❌) |
 | Moon of Transit ‏(ירח בטרנזיט) | עמוד הירח בטרנזיט | באיזה מזל נמצא הירח האמיתי עכשיו, מתי יעבור הלאה, ומה המשמעות עבורי? | ✅ |
 | ירח בטרנזיט (עמוד נחיתה) | `/lp/moon` | כמו ירח בטרנזיט, כתהליך קצר ומודרך בעברית למבקרים שמגיעים ממודעות (למשל פייסבוק) | ✅ |
 | ניהול הנרשמים בעמוד הנחיתה | `/admin/subscribers` | צפייה ועריכה של הנרשמים בעמוד הנחיתה ושל יומן המיילים שלהם | ✅ |
@@ -759,6 +800,7 @@ audio files are not used.
 | ניהול תחזיות Tertiary I | `/admin/tertiary1-forecasts` | צפייה בסרטון ועריכה של כל אחד מ-29 הטקסטים של Tertiary I (כל טקסט משותף לתוצאות רבות של מזל + מעלה); העלאה, הקלטה (מצלמה + טלפרומפטר) או מחיקה של סרטון ריבועי לכל טקסט | ✅ |
 | ניהול תחזיות Tertiary II | `/admin/tertiary2-forecasts` | אותו דבר עבור 36 הטקסטים של Tertiary II (אחד לכל מזל + דקאן) | ✅ |
 | ניהול תחזיות הסקנדרית | `/admin/secondary-forecasts` | אותו דבר עבור 27 הטקסטים של הפרוגרסיה הסקנדרית | ✅ |
+| ניהול תחזיות השמש המתקדמת | `/admin/progressed-sun-forecasts` | אותו דבר עבור 27 הטקסטים של השמש המתקדמת | ✅ |
 | מיילים מתוזמנים (בדיקה) | Render Cron Job + ‏`/admin/recipients` | שולח במייל את תחזית הירח בטרנזיט הנוכחית לנמעני בדיקה בימים ובשעות שבחרו | ✅ |
 | מיילי עדכון תחזית | Render Cron Job + ‏`/lp/moon/unsubscribe/…` | שולח מייל אישור מיד אחרי ההרשמה (אישור כפול), ואחר כך שולח לנרשמים שאישרו את התחזית האישית שלהם פעם אחת בכל מזל של הירח; כבוי עד שמגדירים `LANDING_WELCOME` / ‏`LANDING_UPDATES` | ✅ |
 
@@ -985,23 +1027,25 @@ audio files are not used.
      (`recording_options`).
    - סגירת החלון (✕ או Esc) או יציאה מהעמוד בזמן הקלטה, או עם צילום שעוד לא אושר, שואלת "Discard recording?".
 
-### 2.8 ניהול תחזיות Tertiary I, ‏Tertiary II והסקנדרית ✅
+### 2.8 ניהול תחזיות Tertiary I, ‏Tertiary II, הסקנדרית והשמש המתקדמת ✅
 
-שלושה עמודים באנגלית לבעל האתר, עם אותה התחברות ואותן הגנות כמו ב-2.5, באותו סגנון כמו 2.7:
-`/admin/tertiary1-forecasts`, ‏`/admin/tertiary2-forecasts` ו-`/admin/secondary-forecasts`. הם עמוד אחד
+ארבעה עמודים באנגלית לבעל האתר, עם אותה התחברות ואותן הגנות כמו ב-2.5, באותו סגנון כמו 2.7:
+`/admin/tertiary1-forecasts`, ‏`/admin/tertiary2-forecasts`, ‏`/admin/secondary-forecasts`
+ו-`/admin/progressed-sun-forecasts`. הם עמוד אחד
 (`templates/admin_text_forecasts.html`) עם רשומת הגדרות לכל שיטה (`TEXT_TECHNIQUES` ב-`app.py`).
 בכל שיטה 360 השורות של מזל × מעלה חולקות פחות טקסטים (סעיף 6), ולכן **כל כרטיס הוא טקסט אחד**
 (`forecast_id` של טבלת הטקסטים), ולא מזל + מעלה אחד. כל כרטיס תופס שורה שלמה.
 
-| | Tertiary I | Tertiary II | סקנדרית |
-|---|---|---|---|
-| טבלת הטקסטים | `tbl_tertiary1_forecasts_texts` ‏(29) | `tbl_tertiary2_forecasts_texts` ‏(36) | `tbl_secondary_progression_forecasts_texts` ‏(27) |
-| קיבוץ הכרטיסים | Cardinal / Fixed / Mutable | לפי מזל (3 כרטיסים לכל מזל: 0°–9°, ‏10°–19°, ‏20°–29°) | Cardinal / Fixed / Mutable |
-| תיקיית הסרטונים ב-R2 | `tertiary1/` | `tertiary2/` | `secondary/` |
-| היכן מוצג הסרטון | העמוד הראשי, מתחת ל-Tertiary I | העמוד הראשי, מתחת ל-Tertiary II | עמוד הפרוגרסיה הסקנדרית |
-| `updated_at` נוסף על ידי | `docs/sql/2026-12-24_tertiary1_texts_updated_at.sql` | `docs/sql/2026-12-24_tertiary2_secondary_texts_updated_at.sql` | אותו קובץ |
+| | Tertiary I | Tertiary II | סקנדרית | שמש מתקדמת |
+|---|---|---|---|---|
+| טבלת הטקסטים | `tbl_tertiary1_forecasts_texts` ‏(29) | `tbl_tertiary2_forecasts_texts` ‏(36) | `tbl_secondary_progression_forecasts_texts` ‏(27) | `tbl_progressed_sun_forecasts_texts` ‏(27) |
+| קיבוץ הכרטיסים | Cardinal / Fixed / Mutable | לפי מזל (3 כרטיסים לכל מזל: 0°–9°, ‏10°–19°, ‏20°–29°) | Cardinal / Fixed / Mutable | Cardinal / Fixed / Mutable |
+| תיקיית הסרטונים ב-R2 | `tertiary1/` | `tertiary2/` | `secondary/` | `progressed_sun/` |
+| היכן מוצג הסרטון | העמוד הראשי, מתחת ל-Tertiary I | העמוד הראשי, מתחת ל-Tertiary II | עמוד הפרוגרסיה הסקנדרית | עמוד השמש המתקדמת |
+| `updated_at` נוסף על ידי | `docs/sql/2026-12-24_tertiary1_texts_updated_at.sql` | `docs/sql/2026-12-24_tertiary2_secondary_texts_updated_at.sql` | אותו קובץ | `docs/sql/2026-12-29_progressed_sun_forecasts.sql` (יוצר את הטבלאות) |
 
-סעיפים 1–6 להלן מתארים את Tertiary I; שני העמודים האחרים פועלים באותו אופן עם הערכים שבטבלה.
+סעיפים 1–6 להלן מתארים את Tertiary I; שאר העמודים פועלים באותו אופן עם הערכים שבטבלה.
+עמוד השמש המתקדמת דורש שקובץ ה-SQL שלו יורץ: עד אז הוא לא נפתח (הטבלאות לא קיימות).
 בסקנדרית, טקסט 6 משמש את המזלות הקרדינליים (6°, ‏15°, ‏24°) ואת המזלות המשתנים ב-0°, ולכן הוא מוצג תחת
 Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). עד שקובץ ה-SQL של עמוד מורץ, העמוד מציין זאת ואינו
 מציג תאריכי טקסט.
@@ -1031,9 +1075,24 @@ Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). 
    `docs/sql/2026-12-24_tertiary1_texts_updated_at.sql`; לפני שהוא מורץ העמוד עובד בלי תאריכי טקסט, וטקסטים
    שלא נשמרו מאז מוצגים כ-"not recorded").
 
+### 2.9 שמש מתקדמת ✅
+
+1. המשתמש לוחץ על **Progressed Sun** בעמוד הראשי (`/progressed-sun`).
+2. הטופס זהה לעמוד הפרוגרסיה הסקנדרית (2.2) וממולא מראש באותו אופן.
+3. המשתמש לוחץ על **Calculate Progressed Sun**.
+4. האתר מציג סיכום (אזור זמן, לידה בשעון מקומי/UTC, תאריך הפרוגרסיה, גיל בשנים), את המזל והמעלה של השמש
+   המתקדמת, ואת **התאריכים של המעלה הזו**: מתי השמש המתקדמת נכנסה למעלה השלמה הנוכחית ומתי תגיע למעלה הבאה
+   (בערך שנה ביניהם; תאריכים מקומיים במקום הלידה; "before birth" כשהאדם נולד בתוך אותה מעלה).
+5. **טקסט התחזית מופיע אוטומטית** (`/forecast/progressed-sun`), לפי מזל + מעלה שלמה (סעיף 6).
+   ❌ 27 הטקסטים הם **טקסטים זמניים** ("טקסט זמני — שמש מתקדמת, קבוצה N, טקסט M…") עד שהטקסטים האמיתיים ייכתבו
+   ב-`/admin/progressed-sun-forecasts` ‏(2.8).
+6. **סרטון התחזית** ✅: כמו ב-2.2 סעיף 5, מ-`/admin/progressed-sun-forecasts`.
+7. עד שמריצים את `docs/sql/2026-12-29_progressed_sun_forecasts.sql`, החישוב עובד ואזור התחזית מציג
+   "Progressed Sun forecasts are not available yet."
+
 ## 3. קלט נדרש מהמשתמש
 
-| קלט | Tertiary I/II | סקנדרית | ירח בטרנזיט | פורמט וכללים |
+| קלט | Tertiary I/II | סקנדרית, שמש מתקדמת | ירח בטרנזיט | פורמט וכללים |
 |---|---|---|---|---|
 | תאריך לידה | חובה | חובה | — | `dd/mm/yyyy` |
 | שעת לידה | חובה | חובה | — | שעה מקומית במקום הלידה, `HH:MM` |
@@ -1073,6 +1132,7 @@ Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). 
 | Tertiary I | יום אחד אחרי הלידה = חודש סידרי אחד (27.321661 ימים) של חיים | ✅ ❓ |
 | Tertiary II (פרוגרסיה מינורית) | חודש סידרי אחד אחרי הלידה = שנה אחת (365.24219 ימים) של חיים | ✅ ❓ |
 | פרוגרסיה סקנדרית | יום אחד אחרי הלידה = שנה אחת של חיים | ✅ ❓ |
+| שמש מתקדמת | פרוגרסיה סקנדרית (יום אחד אחרי הלידה = שנה אחת של חיים), על השמש | ✅ |
 | ירח בטרנזיט | מיקום הירח האמיתי כעת, ובתים של מזל שלם ממזל השמש | ✅ |
 | כוכבי לכת אחרים, אופק עולה, קודקודי בתים, היבטים | — | ❌ |
 
@@ -1282,6 +1342,16 @@ Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). 
 `www` מפנה אליו, ו-`tertiary-progression.onrender.com` עדיין עובד). המיילים נשלחים מ-`forecast@astrooutlook.com`,
 דומיין מאומת ב-Brevo; דואר לכתובת זו מועבר דרך Cloudflare Email Routing. ❓ ראו סעיף 9.
 
+### 5.9 שמש מתקדמת ✅
+
+1. אותה המרה, אותו גיל ואותו רגע מתקדם כמו בפרוגרסיה הסקנדרית (5.3): לידה + הגיל ב**ימים**
+   (פונקציה אחת, `secondary_progression` ב-`app.py`, עם `body=ephem.Sun`).
+2. מחשבים את אורך האקליפטי של השמש ברגע הזה, מציגים אותו, ו**שולפים אוטומטית** את התחזית לפי מזל + מעלה שלמה.
+3. **התאריכים של המעלה** (`progressed_sun_degree_period`): מחפשים באפמריס, קדימה ואחורה מהרגע המתקדם, מתי
+   השמש בתחילת המעלה השלמה הנוכחית ומתי במעלה השלמה הבאה (בדיוק של שנייה), וממירים כל אחד לתאריך בחיים
+   (לידה + ימי אפמריס × 365.24219). השמש אף פעם לא נסוגה ונעה כמעלה אחת ביום, ולכן מעלה נמשכת כשנה אחת של חיים
+   (קצת יותר סביב היפוך הקיץ, קצת פחות סביב היפוך החורף).
+
 ## 6. מיפוי תוצאות החישוב לטקסטי תחזית ✅
 
 לכל שיטה יש טבלת מיפוי וטבלת טקסטים. תוצאות רבות יכולות לחלוק את אותו טקסט.
@@ -1291,6 +1361,7 @@ Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). 
 | Tertiary I | מזל הירח + מעלה שלמה | `tbl_tertiary1_forecasts` | ‏360 (12 × 30) | 29 |
 | Tertiary II | מזל הירח + מעלה שלמה | `tbl_tertiary2_forecasts` | 360 | 36 |
 | סקנדרית | מזל הירח + מעלה שלמה | `tbl_secondary_progression_forecasts` | 360 | 27 |
+| שמש מתקדמת | מזל השמש + מעלה שלמה | `tbl_progressed_sun_forecasts` | 360 | 27 |
 | ירח בטרנזיט | בית (1–12) + מחצית (1–2) | `tbl_moon_of_transit_daily_forecasts` | 24 | 24 |
 
 כללים:
@@ -1301,13 +1372,19 @@ Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). 
   אחד לכל דקאן. העמודה `tertiary` מכילה את מספר הדקאן, 1–3.
 - **דפוס הנתונים של Tertiary I:** בתוך כל מזל, הטקסטים חוזרים במחזור של תשע מעלות. זה נובע מהנתונים,
   לא מהקוד.
+- **דפוס הנתונים של השמש המתקדמת** (נקבע על ידי `docs/sql/2026-12-29_progressed_sun_forecasts.sql`; הקוד רק
+  קורא את הטבלה): 3 קבוצות של 9 טקסטים, `forecast_id` = ‏(קבוצה − 1) × 9 + מספר הטקסט.
+  קבוצה 1 = המזלות הקרדינליים (טלה, סרטן, מאזניים, גדי), טקסטים 1–9; קבוצה 2 = הקבועים (שור, אריה, עקרב, דלי),
+  10–18; קבוצה 3 = המשתנים (תאומים, בתולה, קשת, דגים), 19–27. בכל קבוצה: מעלות 1, 10, 19, 28 = טקסט 1;
+  ‏2, 11, 20, 29 = טקסט 2; ‏3, 12, 21 = טקסט 3; … 8, 17, 26 = טקסט 8; ‏9, 18, 27 = טקסט 9.
+  **מעלה 0** שונה לפי הקבוצה: קבוצה 1 = טקסט 9, קבוצה 2 = טקסט 3, קבוצה 3 = טקסט 6.
 - אם לא נמצאה שורה, המשתמש רואה "No forecast found for this sign and degree." (או "…for this house.").
 - הטקסטים בעברית ומוצגים מימין לשמאל.
 
 ## 7. עבודה מול מסד הנתונים ✅
 
 - **טקסטי התחזית לקריאה בלבד עבור המבקרים.** רק עמודי הניהול משנים אותם: `/admin/moon-forecasts` ‏(2.7) שומר
-  טקסטים של הירח בטרנזיט, ועמודי הניהול של Tertiary I, ‏Tertiary II והסקנדרית (2.8) מעדכנים טקסטים קיימים של
+  טקסטים של הירח בטרנזיט, ועמודי הניהול של Tertiary I, ‏Tertiary II, הסקנדרית והשמש המתקדמת (2.8) מעדכנים טקסטים קיימים של
   שיטות אלה (הם לעולם אינם מוסיפים טקסטים ואינם משנים את המיפוי של מזל + מעלה). האתר
   אינו שומר דבר על החישובים של המשתמשים. תאריך הלידה אינו נשמר בשרת (עמוד הנחיתה שומר אותו רק בדפדפן של המבקר; ראו 2.4).
 - **כתובות המייל מעמוד הנחיתה** ✅. כל כתובת תקינה נשמרת פעם אחת, באותיות
@@ -1333,14 +1410,14 @@ Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). 
   בשאר העמודים אין פיקסל.
 - **Google Analytics 4** ✅: כאשר `GA_MEASUREMENT_ID` מכיל מזהה GA4 תקין (`G-...`), כל עמודי האתר טוענים את תג
   GA, שסופר צפיות בעמודים ואירועי Enhanced measurement (גלילה, לחיצה על קישורים חיצוניים וכדומה). בנוסף האתר שולח
-  `calculate_tertiary`, `calculate_moon_transit` ו-`calculate_secondary` אחרי חישוב מוצלח, ו-`generate_lead` בעמוד
+  `calculate_tertiary`, `calculate_moon_transit`, `calculate_secondary` ו-`calculate_progressed_sun` אחרי חישוב מוצלח, ו-`generate_lead` בעמוד
   `/lp/moon` פעם אחת בכל ביקור, יחד עם `Lead` של הפיקסל. אף אירוע אינו כולל את המייל, תאריך הלידה, המקום או
   התוצאות. אין באנר הסכמה לעוגיות ❌; ראו סעיף 9.
 - **גישה** ✅: בכל הטבלאות מופעלת אבטחה ברמת השורה (RLS), ולתפקידי ה-API הציבורי של Supabase ‏(`anon`,
   `authenticated`) אין גישה. האתר מתחבר עם תפקיד מסד הנתונים שלו דרך `ASTRO_DB_URL`.
 - מסד הנתונים: Supabase PostgreSQL. פרטי החיבור נלקחים ממשתנה הסביבה `ASTRO_DB_URL`.
   אם הוא חסר, התחזיות מציגות שגיאה, אבל החישובים ממשיכים לעבוד.
-- טבלאות בשימוש: ארבעת זוגות טבלאות המיפוי והטקסטים שבסעיף 6, `tbl_landing_emails`, `tbl_landing_email_log`, `tbl_test_recipients`,
+- טבלאות בשימוש: חמשת זוגות טבלאות המיפוי והטקסטים שבסעיף 6, `tbl_landing_emails`, `tbl_landing_email_log`, `tbl_test_recipients`,
   `tbl_test_email_log`, ו-`tbl_signs` (שמות המזלות; משמשת רק את עמוד הבדיקה `/signs`).
 - החישובים עצמם **אינם** משתמשים במסד הנתונים. רק טקסטי התחזית מגיעים ממנו.
 - פרטי המבנה: `docs/database-schema.md`.
@@ -1362,7 +1439,7 @@ Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). 
 |---|---|---|
 | יש לבחור מקום מתוך רשימת החיפוש | כל העמודים | "Please select a place from the autocomplete list." / "Please select a location from the list." |
 | תאריכים בפורמט `dd/mm/yyyy` | כל העמודים | "Please enter dates as dd/mm/yyyy." |
-| תאריך הפרוגרסיה לא לפני הלידה | טרשיארי, סקנדרית | "Progression date must be after birth date" |
+| תאריך הפרוגרסיה לא לפני הלידה | טרשיארי, סקנדרית, שמש מתקדמת | "Progression date must be after birth date" |
 | כל שדות החובה קיימים | כל החישובים | "Missing fields: …" |
 | חייב להימצא אזור זמן למיקום | כל החישובים | "Could not determine timezone for this location" |
 | תחזיות דורשות תאריך לידה | ירח בטרנזיט | כפתורי התחזית מושבתים: "Enter a date of birth to get forecasts" |
@@ -1375,7 +1452,7 @@ Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). 
 
 **כללים עסקיים ✅**
 
-- שעת הפרוגרסיה קבועה ל-**12:00** בשעון המקומי בשני עמודי הפרוגרסיה.
+- שעת הפרוגרסיה קבועה ל-**12:00** בשעון המקומי בעמודי הפרוגרסיה (הראשי, הסקנדרית, השמש המתקדמת).
 - בעמוד הראשי, תאריכי המפה המתקדמת מוצגים ב-UTC (זמן הלידה מוצג גם בשעון מקומי וגם ב-UTC);
   כותרת המשנה אומרת "All times in UTC via birth-place timezone".
 - ירח בטרנזיט מציג תמיד **12 תקופות**, החל מהתקופה שמכילה את הזמן שנבחר. התקופה הראשונה עשויה

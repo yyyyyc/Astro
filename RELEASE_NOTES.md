@@ -4,6 +4,18 @@ One entry per deployed version, newest first. The version and date come from `ve
 (`python bump_version.py` before every push). Entries before 1.0.25 were filled in afterwards from the
 git history.
 
+## 1.0.31 — 2026-12-29
+
+- New **Progressed Sun** page (`/progressed-sun`, button on the main page): the secondary-progressed
+  (day-for-a-year) Sun's sign and degree, the dates that degree runs from and to (about a year), and its forecast
+  text and video, by sign + whole degree (`/forecast/progressed-sun`).
+- New admin page `/admin/progressed-sun-forecasts` (same as the Secondary one: edit texts, upload / record /
+  delete videos in R2 under `progressed_sun/`), linked from every admin menu.
+- Database: new tables `tbl_progressed_sun_forecasts` (360 sign + degree rows) and
+  `tbl_progressed_sun_forecasts_texts` (27 texts: cardinal 1–9, fixed 10–18, mutable 19–27), created by
+  `docs/sql/2026-12-29_progressed_sun_forecasts.sql` (already run). The texts are Hebrew placeholders until
+  the real ones are written on the admin page.
+
 ## 1.0.30 — 2026-12-28
 
 - Fix: recorded videos with **Sound clean-up** on failed to upload ("ffmpeg failed: Failed to inject frame into

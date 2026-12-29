@@ -5,7 +5,7 @@ Used by app.py (upload from /admin/moon-forecasts and /admin/tertiary1-forecasts
 
 File names in the bucket:
     Moon of Transit: house-01-v1-square.mp4 + house-01-v1-square.jpg (poster), ... (version = forecast group)
-    Tertiary I, Tertiary II, Secondary: tertiary1/text-07-square.mp4 + .jpg, tertiary2/..., secondary/...
+    Tertiary I, Tertiary II, Secondary: tertiary1/text-07-square.mp4 + .jpg, tertiary2/..., secondary/..., progressed_sun/...
                      (one per forecast text, by forecast_id)
 
 Environment (R2 → Manage R2 API Tokens → token with Object Read & Write on the bucket):

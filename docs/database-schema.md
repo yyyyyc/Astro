@@ -18,6 +18,21 @@ public.tbl_secondary_progression_forecasts_texts
   updated_at    timestamptz NULL       -- last save from /admin/secondary-forecasts
                                        -- (docs/sql/2026-12-24_tertiary2_secondary_texts_updated_at.sql)
 
+public.tbl_progressed_sun_forecasts
+  -- Progressed Sun sign + whole degree -> text (/progressed-sun). 360 rows, 27 texts; group by modality
+  -- (cardinal 1-9, fixed 10-18, mutable 19-27). Created by docs/sql/2026-12-29_progressed_sun_forecasts.sql
+  id          bigint     NOT NULL PRIMARY KEY GENERATED ALWAYS AS IDENTITY
+  sign_id     smallint   NOT NULL CHECK (sign_id BETWEEN 1 AND 12)
+  degree      smallint   NOT NULL CHECK (degree BETWEEN 0 AND 29)
+  forecast_id integer    NOT NULL REFERENCES tbl_progressed_sun_forecasts_texts(forecast_id)
+  UNIQUE (sign_id, degree)
+
+public.tbl_progressed_sun_forecasts_texts
+  forecast_id   integer     NOT NULL PRIMARY KEY CHECK (forecast_id BETWEEN 1 AND 27)
+  forecast_text text        NOT NULL   -- edited on /admin/progressed-sun-forecasts (UPDATE only); Hebrew
+                                       -- placeholders ("טקסט זמני — …") until the real texts are written
+  updated_at    timestamptz NULL       -- last save from /admin/progressed-sun-forecasts; NULL = still the placeholder
+
 public.tbl_tertiary1_forecasts
   id          bigint     NOT NULL PRIMARY KEY
   sign_id     smallint   NOT NULL CHECK (sign_id BETWEEN 1 AND 12)
