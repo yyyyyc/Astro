@@ -4,6 +4,18 @@ The steps of every change, newest first. Each change gets a heading with its dat
 that is ticked off as the work is done. Steps left open are still to do (for Claude or for you; steps for
 you are marked **(you)**).
 
+## 2026-12-29 — Fix: general video upload lost after reloading the page (released in 1.0.35)
+
+A reload during an upload left the card empty, and a new try was refused ("… is still being processed") while the
+first upload was still being shrunk on the server.
+
+- [x] `active_video_job`: the admin page gets the running job of each entry and follows it after a reload
+- [x] A new upload for the same entry while one runs: clear message, and the page follows the earlier job
+- [x] Test (reload during shrinking, second tab, the busy message)
+- [x] Update `docs/PROJECT_LOGIC.md` (English + Hebrew)
+- [x] Release (bump version, release notes, push) — after the upload running on the live site had finished
+      (a deploy restarts the server and would stop it)
+
 ## 2026-12-29 — General videos (admin records / uploads, code loads them by tag) (released in 1.0.34)
 
 Decisions: details in a new table `tbl_general_videos` · shapes square (720×720), 9:16 (720×1280), 16:9 (1280×720) ·
@@ -20,7 +32,7 @@ under `general/` as `video-<id>-<shape>.mp4/.jpg` (by id, so a tag can be rename
 - [x] Test locally (admin page, upload in all 3 shapes, recorder shapes, landing page with and without the tag) —
       against a throwaway PostgreSQL (PGlite) with R2 replaced by a local folder; the live database and bucket were not touched
 - [x] Update `docs/PROJECT_LOGIC.md` (English + Hebrew)
-- [ ] **(you)** Run `docs/sql/2026-12-29_general_videos.sql` in the Supabase SQL editor
+- [x] **(you)** Run `docs/sql/2026-12-29_general_videos.sql` in the Supabase SQL editor
 - [x] Release (bump version, release notes, push)
 
 ## 2026-12-29 — Hebrew search for places abroad (LocationIQ) (code released in 1.0.34, off until the key is set)

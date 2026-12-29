@@ -4,6 +4,13 @@ One entry per deployed version, newest first. The version and date come from `ve
 (`python bump_version.py` before every push). Entries before 1.0.25 were filled in afterwards from the
 git history.
 
+## 1.0.35 — 2026-12-29
+
+- Fix: on `/admin/general-videos`, reloading the page during an upload left the card empty, and a new try was refused
+  ("… is still being processed") while the first upload was still being shrunk on the server. A reloaded page now
+  shows the running upload on its card with its progress and shows the video when it is done; a new upload for the
+  same entry while one runs says so clearly and follows the earlier one. No database changes.
+
 ## 1.0.34 — 2026-12-29
 
 - New admin page **General videos** (`/admin/general-videos`, linked from every admin menu): record or upload videos

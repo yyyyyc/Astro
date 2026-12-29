@@ -190,7 +190,7 @@
         const r = await fetch(url, opts);
         let data = {};
         try { data = await r.json(); } catch (e) { /* not JSON */ }
-        if (!r.ok || data.error) throw new Error(data.error || `Error ${r.status}`);
+        if (!r.ok || data.error) { const err = new Error(data.error || `Error ${r.status}`); err.data = data; throw err; }
         return data;
       }
       const jsonBody = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -348,34 +348,32 @@
           },
         }));
 
-        async function uploadVideo(blob, name, extra) {
+        // Follow a job on the server until it is done: after an upload, or after a reload of the page
+        async function followJob(id) {
+          const statusUrl = URLS.status.replace('ID', id);
+          let job, misses = 0;
+          for (;;) {
+            await sleep(2000);
+            try { job = await postJSON(statusUrl); misses = 0; }
+            catch (err) { if (++misses >= 5) throw err; continue; }
+            if (job.state === 'done' || job.state === 'error') break;
+            setBar(job.progress || 0);
+            setVStatus(job.state === 'uploading' ? 'Saving to R2…'
+              : job.state === 'queued' ? 'Waiting to start…'
+              : `Shrinking the video on the server… ${Math.round((job.progress || 0) * 100)}%`);
+          }
+          if (job.state === 'error') throw new Error(job.error || 'Processing failed');
+          busy = false;
+          if (job.video) render(job.video);
+          setBar(null);
+          setVStatus(`Done: ${job.file}, ${job.size_mb} MB (${new Date().toLocaleTimeString()})`, 'ok');
+        }
+
+        async function track(work) {
           busy = true; sync();
           uploading++;
-          const id = crypto.randomUUID().replace(/-/g, '');
           try {
-            for (let offset = 0; offset < blob.size; offset += CHUNK) {
-              setVStatus(`Uploading ${Math.round(offset / 1048576)} / ${Math.round(blob.size / 1048576)} MB…`);
-              setBar(offset / blob.size);
-              await sendChunk(id, offset, blob.slice(offset, offset + CHUNK));
-            }
-            await postJSON(URLS.finish, jsonBody({ upload_id: id, id: card.id, size: blob.size, file_name: name, ...extra }));
-            const statusUrl = URLS.status.replace('ID', id);
-            let job, misses = 0;
-            for (;;) {
-              await sleep(2000);
-              try { job = await postJSON(statusUrl); misses = 0; }
-              catch (err) { if (++misses >= 5) throw err; continue; }
-              if (job.state === 'done' || job.state === 'error') break;
-              setBar(job.progress || 0);
-              setVStatus(job.state === 'uploading' ? 'Saving to R2…'
-                : job.state === 'queued' ? 'Waiting to start…'
-                : `Shrinking the video… ${Math.round((job.progress || 0) * 100)}%`);
-            }
-            if (job.state === 'error') throw new Error(job.error || 'Processing failed');
-            busy = false;
-            if (job.video) render(job.video);
-            setBar(null);
-            setVStatus(`Done: ${job.file}, ${job.size_mb} MB (${new Date().toLocaleTimeString()})`, 'ok');
+            await work();
           } catch (err) {
             setBar(null);
             setVStatus(`Not uploaded: ${err.message}`, 'err');
@@ -383,6 +381,34 @@
             busy = false; sync();
             uploading--;
           }
+        }
+
+        function uploadVideo(blob, name, extra) {
+          return track(async () => {
+            const id = crypto.randomUUID().replace(/-/g, '');
+            for (let offset = 0; offset < blob.size; offset += CHUNK) {
+              setVStatus(`Uploading ${Math.round(offset / 1048576)} / ${Math.round(blob.size / 1048576)} MB…`);
+              setBar(offset / blob.size);
+              await sendChunk(id, offset, blob.slice(offset, offset + CHUNK));
+            }
+            try {
+              await postJSON(URLS.finish, jsonBody({ upload_id: id, id: card.id, size: blob.size, file_name: name, ...extra }));
+            } catch (err) {
+              // An earlier upload of this video is still running on the server: follow that one instead
+              if (!(err.data && err.data.busy_upload_id)) throw err;
+              setVStatus('An earlier upload of this video is still being processed; following it…');
+              await followJob(err.data.busy_upload_id);
+              return;
+            }
+            await followJob(id);
+          });
+        }
+
+        // The page was reloaded while this entry's video was being processed: show it and wait for it
+        if (data.job) {
+          setBar(data.job.progress || 0);
+          setVStatus('An upload of this video is still being processed on the server…');
+          track(() => followJob(data.job.upload_id));
         }
 
         node.isDirty = dirty;

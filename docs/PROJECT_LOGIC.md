@@ -374,7 +374,9 @@ Videos that are not forecasts (intros, explanations, …), which the code finds 
    poster frame and one-video-at-a-time rule as 2.7 item 5. An uploaded file is fitted whole into the shape (black
    bars if needed). Stored in R2 as `general/video-<id>-<shape>.mp4` + `.jpg`, named by the row's id so the tag can
    be renamed. When it is stored, `video_updated_at` is set; it is also the `?v=` of the URL, so a replaced video
-   is never served from a cache.
+   is never served from a cache. Shrinking goes on in the server when the page is closed or reloaded: a reloaded
+   page shows the running job on its card and follows it to the end, and a new upload for the same entry while it
+   runs is refused with "An earlier upload of this video … is still being processed" and follows that job instead.
 4. **Record video** ✅: the recorder of 2.7 item 8 in the entry's shape — the preview, the effects canvas
    (background, branding) and the framing guide take the shape; the entry's text is the teleprompter text. A
    recording is centre-cropped to the shape.
@@ -1158,7 +1160,9 @@ Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). 
 3. **Upload video** ✅: אותה העלאה בחלקים, דחיסה בשרת (ffmpeg, ‏H.264 CRF 28, לגודל של הצורה), פוסטר וכלל "סרטון אחד
    בכל פעם" כמו ב-2.7 סעיף 5. קובץ שהועלה נכנס בשלמותו לצורה (פסים שחורים אם צריך). נשמר ב-R2 בשם
    `general/video-<id>-<shape>.mp4` + ‏`.jpg`, לפי ה-id של השורה, כך שאפשר לשנות את התגית. כשהוא נשמר מתעדכן
-   `video_updated_at`; הוא גם ה-`?v=` של הכתובת, כך שסרטון שהוחלף לעולם אינו מוגש ממטמון.
+   `video_updated_at`; הוא גם ה-`?v=` של הכתובת, כך שסרטון שהוחלף לעולם אינו מוגש ממטמון. הדחיסה ממשיכה בשרת גם
+   כשהעמוד נסגר או נטען מחדש: עמוד שנטען מחדש מציג בכרטיס את העבודה שרצה ועוקב אחריה עד הסוף, והעלאה חדשה לאותה
+   רשומה בזמן שהיא רצה נדחית עם "An earlier upload of this video … is still being processed" ועוקבת אחרי העבודה הקיימת.
 4. **Record video** ✅: המקליט של 2.7 סעיף 8 בצורה של הרשומה — התצוגה המקדימה, קנבס האפקטים (רקע, מיתוג) וקווי
    המסגור מקבלים את הצורה; הטקסט של הרשומה הוא טקסט הטלפרומפטר. הקלטה נחתכת מהמרכז לצורה.
 5. **Delete** ✅ (אחרי אישור): מוחק מ-R2 את הסרטון והפוסטר, ואז את השורה. נדחה כל עוד הסרטון שלה בעיבוד.

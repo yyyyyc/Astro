@@ -2304,22 +2304,36 @@ def start_video_job(upload_id, size, file_name, kind, key, label, stem, recorded
         job = read_video_job(other)
         if other != upload_id and job and video_job_is_active(job):
             busy = job.get("label") or f"House {job.get('house')} group {job.get('group')}"
-            return jsonify({"error": f"{busy} is still being processed; try again when it is done"}), 409
+            started = int((time.time() - job.get("started", job.get("updated", time.time()))) // 60)
+            if video_job_card(job) == (kind, key):
+                # Usually the page was reloaded during an upload: that upload goes on in the server
+                return jsonify({"error": f"An earlier upload of this video (started {started} min ago) is still being "
+                                         "processed on the server; it appears here when it is done. Reload the page "
+                                         "to follow it.", "busy_upload_id": other}), 409
+            return jsonify({"error": f"{busy} is still being processed (started {started} min ago); "
+                                     "try again when it is done"}), 409
     fields = {"house": key[0], "group": key[1]} if kind == "moon" else {}
-    write_video_job(upload_id, state="queued", kind=kind, key=key, label=label,
+    write_video_job(upload_id, state="queued", kind=kind, key=key, label=label, started=time.time(),
                     file_name=str(file_name or "")[:200], progress=0, recorded=recorded, **fields)
     threading.Thread(target=run_video_job, args=(upload_id, kind, tuple(key) if kind == "moon" else key, stem),
                      kwargs={"recorded": recorded, "duration": duration, **options}, daemon=True).start()
     return jsonify({"ok": True, "upload_id": upload_id})
 
 
+def active_video_job(kind, key):
+    """{upload_id, state, progress} of the job processing a video for this card now; None if there is none.
+    Lets a reloaded admin page follow an upload that is still running on the server."""
+    for status_file in glob.glob(os.path.join(VIDEO_JOB_DIR, "*.json")):
+        upload_id = os.path.basename(status_file)[:-5]
+        job = read_video_job(upload_id)
+        if job and video_job_is_active(job) and video_job_card(job) == (kind, key):
+            return {"upload_id": upload_id, "state": job.get("state"), "progress": job.get("progress") or 0}
+    return None
+
+
 def video_job_running_for(kind, key):
     """True if a video for this card is being processed now."""
-    for status_file in glob.glob(os.path.join(VIDEO_JOB_DIR, "*.json")):
-        job = read_video_job(os.path.basename(status_file)[:-5])
-        if job and video_job_is_active(job) and video_job_card(job) == (kind, key):
-            return True
-    return False
+    return active_video_job(kind, key) is not None
 
 
 @app.route("/admin/moon-forecasts/video/delete", methods=["POST"])
@@ -2782,7 +2796,7 @@ def admin_general_videos():
         has_table = general_table_exists(conn)
         rows = conn.execute(text(f"SELECT {GENERAL_COLUMNS} FROM tbl_general_videos ORDER BY tag, shape")).fetchall() \
             if has_table else []
-    cards = [general_admin_card(r) for r in rows]
+    cards = [{**general_admin_card(r), "job": active_video_job("general", r.id)} for r in rows]
     used = {c["tag"] for c in cards if c["has_video"]}
     return render_template(
         "admin_general_videos.html",
