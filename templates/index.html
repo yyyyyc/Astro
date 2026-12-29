@@ -362,7 +362,7 @@
       <div class="field">
         <label>Place of Birth</label>
         <div class="autocomplete-wrap">
-          <input type="text" id="place_input" placeholder="Start typing a city…" required />
+          <input type="text" id="place_input" dir="auto" placeholder="Start typing a city (English or עברית)…" required />
           <div class="autocomplete-drop" id="place_drop"></div>
         </div>
         <span class="tz-badge" id="tz-display" style="display:none;"></span>
@@ -459,6 +459,7 @@
       const div = document.createElement('div');
       div.className = 'ac-item';
       div.textContent = item.name;
+      div.dir = 'auto';  // Hebrew names read right to left
       div.addEventListener('mousedown', () => selectPlace(item));
       placeDrop.appendChild(div);
     });

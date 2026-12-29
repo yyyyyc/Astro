@@ -291,30 +291,102 @@ def favicon():
     return send_from_directory(app.static_folder, "favicon.ico", mimetype="image/vnd.microsoft.icon")
 
 
+# ── Place search ─────────────────────────────────────────────────────────────
+# Photon (photon.komoot.io, OpenStreetMap data) is built for search-as-you-type. Nominatim's free service forbids
+# autocomplete and blocks shared hosting IPs such as Render's (it then answers with an HTML page, not JSON), so it is
+# only a fallback.
+GEOCODE_HEADERS = {"User-Agent": "AstroOutlook/1.0 (+https://astrooutlook.com)", "Accept-Language": "en"}
+PHOTON_URL = "https://photon.komoot.io"
+PHOTON_PLACE_LAYERS = ["city", "locality", "district", "county", "state", "country"]
+HEBREW_RE = re.compile(r"[\u0590-\u05FF]")
+
+
+class GeocodeError(Exception):
+    pass
+
+
+def geocode_get_json(url, params):
+    """GET a geocoder and return its JSON; GeocodeError (logged with the status) when it answers with anything else."""
+    try:
+        resp = requests.get(url, params=params, headers=GEOCODE_HEADERS, timeout=5)
+    except requests.RequestException as exc:
+        app.logger.warning("Geocoder %s unreachable: %s", url, type(exc).__name__)
+        raise GeocodeError("unreachable") from exc
+    if resp.status_code != 200 or "json" not in resp.headers.get("Content-Type", ""):
+        app.logger.warning("Geocoder %s answered HTTP %s (%s): %r", url, resp.status_code,
+                           resp.headers.get("Content-Type"), resp.text[:200])
+        raise GeocodeError(f"HTTP {resp.status_code}")
+    try:
+        return resp.json()
+    except ValueError as exc:
+        raise GeocodeError("invalid JSON") from exc
+
+
+def photon_place(feature):
+    """{name, lat, lon} from a Photon feature: 'Herzliya, Tel-Aviv District, Israel'."""
+    p = feature.get("properties", {})
+    lon, lat = feature["geometry"]["coordinates"][:2]
+    parts = []
+    for part in (p.get("name"), p.get("city"), p.get("state"), p.get("country")):
+        if part and part not in parts:
+            parts.append(part)
+    return {"name": ", ".join(parts), "lat": float(lat), "lon": float(lon)}
+
+
+def search_places(query):
+    """Up to 6 places for a typed query. A query in Hebrew gets Hebrew names: Photon has no Hebrew labels, but with
+    lang=default it returns each place's local name, which is Hebrew in Israel (Photon does not find places abroad by
+    their Hebrew names)."""
+    hebrew = bool(HEBREW_RE.search(query))
+    try:
+        data = geocode_get_json(f"{PHOTON_URL}/api/",
+                                [("q", query), ("limit", 10), ("lang", "default" if hebrew else "en")]
+                                + [("layer", layer) for layer in PHOTON_PLACE_LAYERS])
+        places = [photon_place(f) for f in data.get("features", []) if f.get("geometry")]
+    except (GeocodeError, KeyError, TypeError, ValueError, IndexError):
+        data = geocode_get_json("https://nominatim.openstreetmap.org/search",
+                                {"q": query, "format": "json", "limit": 6, "addressdetails": 1,
+                                 "accept-language": "he" if hebrew else "en"})
+        places = [{"name": item["display_name"], "lat": float(item["lat"]), "lon": float(item["lon"])} for item in data]
+    unique, seen = [], set()
+    for place in places:  # Photon often lists a town twice (boundary + place node)
+        if place["name"] and place["name"] not in seen:
+            seen.add(place["name"])
+            unique.append(place)
+    return unique[:6]
+
+
+def reverse_place(lat, lon):
+    try:
+        data = geocode_get_json(f"{PHOTON_URL}/reverse", {"lat": lat, "lon": lon, "lang": "en"})
+        feature = data["features"][0]
+        p = feature["properties"]
+        city = p.get("city") or (p.get("name") if p.get("type") in ("city", "locality", "district") else None)
+        parts = [x for x in (city, p.get("state"), p.get("country")) if x]
+        lon_f, lat_f = feature["geometry"]["coordinates"][:2]
+        return {"name": ", ".join(parts) or p.get("name") or "", "lat": float(lat_f), "lon": float(lon_f)}
+    except (GeocodeError, KeyError, TypeError, ValueError, IndexError):
+        item = geocode_get_json("https://nominatim.openstreetmap.org/reverse",
+                                {"lat": lat, "lon": lon, "format": "json", "zoom": 10, "addressdetails": 1,
+                                 "accept-language": "en"})
+        if "error" in item:
+            return None
+        addr = item.get("address", {})
+        city = addr.get("city") or addr.get("town") or addr.get("village") or addr.get("municipality") or addr.get("county")
+        parts = [p for p in (city, addr.get("state"), addr.get("country")) if p]
+        return {"name": ", ".join(parts) if parts else item["display_name"],
+                "lat": float(item["lat"]), "lon": float(item["lon"])}
+
+
 @app.route("/geocode")
 def geocode():
     query = request.args.get("q", "").strip()
     if len(query) < 2:
         return jsonify([])
     try:
-        resp = requests.get(
-            "https://nominatim.openstreetmap.org/search",
-            params={"q": query, "format": "json", "limit": 6, "addressdetails": 1, "accept-language": "en"},
-            headers={"User-Agent": "TertiaryProgressionApp/1.0", "Accept-Language": "en"},
-            timeout=5,
-        )
-        data = resp.json()
-        results = [
-            {
-                "name": item["display_name"],
-                "lat": float(item["lat"]),
-                "lon": float(item["lon"]),
-            }
-            for item in data
-        ]
-        return jsonify(results)
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
+        return jsonify(search_places(query))
+    except (GeocodeError, KeyError, TypeError, ValueError):
+        return jsonify({"error": "Place search is unavailable right now; please try again in a moment."}), 503
 
 
 @app.route("/reverse-geocode")
@@ -325,25 +397,12 @@ def reverse_geocode():
     except (TypeError, ValueError):
         return jsonify({"error": "Invalid coordinates"}), 400
     try:
-        resp = requests.get(
-            "https://nominatim.openstreetmap.org/reverse",
-            params={"lat": lat, "lon": lon, "format": "json", "zoom": 10, "addressdetails": 1, "accept-language": "en"},
-            headers={"User-Agent": "TertiaryProgressionApp/1.0", "Accept-Language": "en"},
-            timeout=5,
-        )
-        item = resp.json()
-        if "error" in item:
-            return jsonify({"error": item["error"]}), 404
-        addr = item.get("address", {})
-        city = addr.get("city") or addr.get("town") or addr.get("village") or addr.get("municipality") or addr.get("county")
-        parts = [p for p in (city, addr.get("state"), addr.get("country")) if p]
-        return jsonify({
-            "name": ", ".join(parts) if parts else item["display_name"],
-            "lat": float(item["lat"]),
-            "lon": float(item["lon"]),
-        })
-    except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
+        place = reverse_place(lat, lon)
+    except (GeocodeError, KeyError, TypeError, ValueError):
+        return jsonify({"error": "Place lookup is unavailable right now."}), 503
+    if place is None:
+        return jsonify({"error": "No place found here"}), 404
+    return jsonify(place)
 
 
 @app.route("/sun-sign")

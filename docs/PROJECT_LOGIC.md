@@ -378,6 +378,14 @@ On the landing page (`/lp/moon`) the inputs are different:
 
 - The **progression time cannot be entered**; it is always 12:00 local time. ❓ See section 9.
 - Location is used **only to determine the timezone**. It does not change the Moon's position.
+- **Place search** ✅ (`/geocode`, `/reverse-geocode`; every page with a place field): Photon (`photon.komoot.io`,
+  OpenStreetMap data, made for search-as-you-type), places only (cities, towns, districts, regions, countries), up to
+  6 results without duplicate names, in English. **Hebrew** ✅: a query with Hebrew letters gets each place's local
+  name, which is Hebrew in Israel ("הרצ" → "הרצליה, מחוז תל אביב, ישראל"); ❌ places abroad are not found by their
+  Hebrew names ("לונדון" does not find London), because Photon has no Hebrew labels. The box and the list follow the
+  typing direction. If Photon fails, Nominatim (OpenStreetMap) is tried; Nominatim's free
+  service forbids autocomplete and blocks shared server addresses, so it is only the fallback. If both fail the list
+  stays closed (the server answers 503 and logs the reply it got). The Nominatim fallback answers Hebrew queries in Hebrew.
 
 ## 4. Supported astrology calculation methods
 
@@ -1113,6 +1121,13 @@ Cardinal עם התגית **Mixed** (הנתונים נשארים כמו שהם). 
 
 - **אי אפשר להזין את שעת הפרוגרסיה**; היא תמיד 12:00 בשעון המקומי. ❓ ראו סעיף 9.
 - המיקום משמש **רק לקביעת אזור הזמן**. הוא אינו משנה את מיקום הירח.
+- **חיפוש מקום** ✅ (`/geocode`, ‏`/reverse-geocode`; בכל עמוד עם שדה מקום): Photon ‏(`photon.komoot.io`, נתוני
+  OpenStreetMap, מיועד לחיפוש תוך כדי הקלדה), מקומות בלבד (ערים, יישובים, אזורים, מחוזות, מדינות), עד 6 תוצאות בלי
+  שמות כפולים, באנגלית. **עברית** ✅: חיפוש עם אותיות עבריות מקבל את השם המקומי של כל מקום, שבישראל הוא בעברית
+  ("הרצ" ← "הרצליה, מחוז תל אביב, ישראל"); ❌ מקומות בחו"ל לא נמצאים לפי שמם העברי ("לונדון" לא מוצא את לונדון),
+  כי ל-Photon אין שמות בעברית. התיבה והרשימה עוקבות אחרי כיוון ההקלדה. אם Photon נכשל, מנסים את Nominatim ‏(OpenStreetMap); השירות החינמי של Nominatim אוסר השלמה
+  אוטומטית וחוסם כתובות של שרתים משותפים, ולכן הוא רק גיבוי. אם שניהם נכשלים הרשימה נשארת סגורה (השרת מחזיר 503
+  ורושם ביומן את התשובה שקיבל). הגיבוי של Nominatim עונה לחיפוש בעברית בעברית.
 
 ## 4. שיטות החישוב האסטרולוגיות הנתמכות
 

@@ -4,6 +4,16 @@ One entry per deployed version, newest first. The version and date come from `ve
 (`python bump_version.py` before every push). Entries before 1.0.25 were filled in afterwards from the
 git history.
 
+## 1.0.32 — 2026-12-29
+
+- Fix: place search failed on the live site ("Expecting value: line 2 column 1"). Nominatim blocks the server and
+  forbids search-as-you-type, so `/geocode` and `/reverse-geocode` now use **Photon** (photon.komoot.io,
+  OpenStreetMap data): places only, no duplicate names. Nominatim is kept as a fallback; if both fail the list stays
+  closed and the server logs the geocoder's reply.
+- **Hebrew place search**: a query in Hebrew finds Israeli places and shows them in Hebrew (e.g. "הרצ" →
+  "הרצליה, מחוז תל אביב, ישראל"). Places abroad are still found only by their English names. Place boxes and lists
+  follow the typing direction; the hint says "English or עברית". No database changes.
+
 ## 1.0.31 — 2026-12-29
 
 - New **Progressed Sun** page (`/progressed-sun`, button on the main page): the secondary-progressed

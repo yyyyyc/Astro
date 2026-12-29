@@ -165,7 +165,7 @@ progressed = birth + age_years days
 
 | נתיב | תפקיד |
 |---|---|
-| `GET /geocode?q=` | חיפוש מקום דרך OpenStreetMap Nominatim (עד 6 תוצאות עם שם, קו רוחב וקו אורך). |
+| `GET /geocode?q=` | חיפוש מקום דרך Photon ‏(OpenStreetMap), ו-Nominatim כגיבוי (עד 6 תוצאות עם שם, קו רוחב וקו אורך). |
 | `GET /reverse-geocode?lat=&lon=` | קואורדינטות ← "עיר, מחוז, מדינה"; משמש לקריאת שם המיקום הנוכחי. |
 | `GET /timezone?lat=&lon=` | שם אזור הזמן לפי קואורדינטות. |
 | `GET /sun-sign?date=YYYY-MM-DD` | מזל השמש והסמל שלו; מפעיל את תג המזל שליד שדות תאריך הלידה. |

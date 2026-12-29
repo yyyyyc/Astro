@@ -107,7 +107,7 @@
       <div><label for="f-btime">Time of birth (local)</label><input type="time" name="birth_time" id="f-btime" value="12:00"></div>
       <div class="place-field"><label for="f-place">Place of birth</label>
         <div class="autocomplete-wrap">
-          <input type="text" name="birth_place" id="f-place" placeholder="Start typing a city…" autocomplete="off">
+          <input type="text" name="birth_place" id="f-place" dir="auto" placeholder="Start typing a city (English or עברית)…" autocomplete="off">
           <div class="autocomplete-drop" id="f-place-drop"></div>
         </div>
         <input type="hidden" name="birth_lat" id="f-lat">
@@ -298,6 +298,7 @@
             const div = document.createElement('div');
             div.className = 'ac-item';
             div.textContent = item.name;
+            div.dir = 'auto';  // Hebrew names read right to left
             div.addEventListener('mousedown', () => { setPlace(item.name, item.lat, item.lon); closePlaces(); });
             return div;
           }));

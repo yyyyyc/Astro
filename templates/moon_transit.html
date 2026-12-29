@@ -200,7 +200,7 @@
       <div class="field">
         <label for="place_input">Location</label>
         <div class="autocomplete-wrap">
-          <input type="text" id="place_input" placeholder="Detecting current location…" required />
+          <input type="text" id="place_input" dir="auto" placeholder="Detecting current location…" required />
           <div class="autocomplete-drop" id="place_drop"></div>
         </div>
         <button type="button" class="loc-btn" id="use-current">&#8982; Use current location</button>
@@ -287,6 +287,7 @@
       const div = document.createElement('div');
       div.className = 'ac-item';
       div.textContent = item.name;
+      div.dir = 'auto';  // Hebrew names read right to left
       div.addEventListener('mousedown', () => setPlace(item));
       placeDrop.appendChild(div);
     });
@@ -304,7 +305,7 @@
 
   function useCurrentLocation(autoSubmit) {
     if (!navigator.geolocation) {
-      placeInput.placeholder = 'Start typing a city…';
+      placeInput.placeholder = 'Start typing a city (English or עברית)…';
       return;
     }
     placeInput.placeholder = 'Detecting current location…';
@@ -318,7 +319,7 @@
       setPlace({ name, lat, lon });
       if (autoSubmit) calculate();
     }, () => {
-      placeInput.placeholder = 'Start typing a city…';
+      placeInput.placeholder = 'Start typing a city (English or עברית)…';
       showError('Current location unavailable — please type a location.');
     }, { timeout: 10000 });
   }

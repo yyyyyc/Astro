@@ -4,6 +4,21 @@ The steps of every change, newest first. Each change gets a heading with its dat
 that is ticked off as the work is done. Steps left open are still to do (for Claude or for you; steps for
 you are marked **(you)**).
 
+## 2026-12-29 — Fix: place search fails on the live site + Hebrew search (released in 1.0.32)
+
+Cause: `/geocode` called Nominatim, which answered the server (Render) with an HTML page instead of JSON
+("Expecting value: line 2 column 1"). Nominatim's free service forbids autocomplete and blocks shared hosting IPs.
+
+- [x] Switch `/geocode` and `/reverse-geocode` to Photon (places only, no duplicates); Nominatim as fallback
+- [x] Clear 503 message and a log line with the geocoder's status when both fail
+- [x] Test locally: search, reverse lookup, fallback with Photon unreachable
+- [x] Hebrew search: Hebrew queries get local (Hebrew) names for Israeli places; place boxes and lists `dir="auto"`,
+      hint "English or עברית" on every place field
+- [x] Test locally (הרצ, תל אביב, כפר סבא, באר שבע; English unchanged; Hebrew fallback)
+- [x] Update `docs/PROJECT_LOGIC.md` (English + Hebrew)
+- [x] Release (bump version, release notes, push)
+- [ ] **(you)** Type a place (English and Hebrew) on the live site
+
 ## 2026-12-29 — Progressed Sun forecast page (released in 1.0.31)
 
 Decisions: new tables like Secondary (sign + degree → text) · texts by the progressed Sun's sign and degree ·
